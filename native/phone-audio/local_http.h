@@ -22,6 +22,12 @@ USCE_PA const char *usce_http_body(const void *request, uint32_t *length);
 USCE_PA int32_t usce_http_reply(void *response, int32_t status, const char *content_type,
                                const char *body, uint32_t length);
 USCE_PA int32_t usce_http_random(uint8_t *buffer, uint32_t length);
+// Writes a self-signed P-256 identity and its private key as a NUL-terminated PEM.
+// Returns the PEM byte count (excluding the terminator), or zero on failure.
+USCE_PA uint32_t usce_http_create_identity(char *pem, uint32_t capacity);
+// Writes 64 lowercase hexadecimal SHA-256 digits and a terminator.
+USCE_PA int32_t usce_http_identity_fingerprint(const char *pem, char *fingerprint,
+                                              uint32_t capacity);
 
 #ifdef __cplusplus
 }

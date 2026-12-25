@@ -1,6 +1,7 @@
 #include "local_http.h"
 
 #include <httplib.h>
+#include <openssl/pem.h>
 #include <openssl/rand.h>
 
 #include <memory>
@@ -27,7 +28,7 @@ void *usce_http_start(const char *address, uint16_t port, const char *certificat
     try {
         auto local = std::make_unique<LocalHttpServer>();
         if (certificate) {
-            httplib::SSLServer::PemMemory pem;
+            httplib::SSLServer::PemMemory pem{};
             pem.cert_pem = certificate;
             pem.key_pem = private_key;
             local->server = std::make_unique<httplib::SSLServer>(pem);
@@ -129,4 +130,57 @@ int32_t usce_http_reply(void *response, int32_t status, const char *content_type
 int32_t usce_http_random(uint8_t *buffer, uint32_t length) {
     if (!buffer || length == 0 || length > 256) return 0;
     return RAND_bytes(buffer, static_cast<int>(length)) == 1;
+}
+
+uint32_t usce_http_create_identity(char *pem, uint32_t capacity) {
+    if (!pem || capacity == 0) return 0;
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+        EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "prime256v1"), EVP_PKEY_free);
+    std::unique_ptr<X509, decltype(&X509_free)> cert(X509_new(), X509_free);
+    std::unique_ptr<BIO, decltype(&BIO_free)> output(BIO_new(BIO_s_mem()), BIO_free);
+    std::unique_ptr<BIGNUM, decltype(&BN_free)> serial(BN_new(), BN_free);
+    if (!key || !cert || !output || !serial) return 0;
+
+    X509_NAME *name = X509_get_subject_name(cert.get());
+    const unsigned char common_name[] = "USCE Local Remote";
+    constexpr long validity = 60L * 60 * 24 * 365 * 5;
+    if (X509_set_version(cert.get(), 2) != 1 ||
+        BN_rand(serial.get(), 128, BN_RAND_TOP_ONE, BN_RAND_BOTTOM_ANY) != 1 ||
+        !BN_to_ASN1_INTEGER(serial.get(), X509_get_serialNumber(cert.get())) ||
+        !X509_gmtime_adj(X509_getm_notBefore(cert.get()), -86400) ||
+        !X509_gmtime_adj(X509_getm_notAfter(cert.get()), validity) ||
+        X509_set_pubkey(cert.get(), key.get()) != 1 || !name ||
+        X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, common_name, -1, -1, 0) != 1 ||
+        X509_set_issuer_name(cert.get(), name) != 1 ||
+        X509_sign(cert.get(), key.get(), EVP_sha256()) <= 0 ||
+        PEM_write_bio_X509(output.get(), cert.get()) != 1 ||
+        PEM_write_bio_PrivateKey(output.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1) {
+        return 0;
+    }
+
+    char *bytes = nullptr;
+    const long length = BIO_get_mem_data(output.get(), &bytes);
+    if (length <= 0 || length >= capacity) return 0;
+    std::memcpy(pem, bytes, static_cast<size_t>(length));
+    pem[length] = '\0';
+    return static_cast<uint32_t>(length);
+}
+
+int32_t usce_http_identity_fingerprint(const char *pem, char *fingerprint, uint32_t capacity) {
+    if (!pem || !fingerprint || capacity < 65) return 0;
+    std::unique_ptr<BIO, decltype(&BIO_free)> input(BIO_new_mem_buf(pem, -1), BIO_free);
+    if (!input) return 0;
+    std::unique_ptr<X509, decltype(&X509_free)> cert(
+        PEM_read_bio_X509(input.get(), nullptr, nullptr, nullptr), X509_free);
+    unsigned char digest[32];
+    unsigned length = 0;
+    if (!cert || X509_digest(cert.get(), EVP_sha256(), digest, &length) != 1 ||
+        length != sizeof(digest)) return 0;
+    const char hex[] = "0123456789abcdef";
+    for (unsigned i = 0; i < length; ++i) {
+        fingerprint[i * 2] = hex[digest[i] >> 4];
+        fingerprint[i * 2 + 1] = hex[digest[i] & 15];
+    }
+    fingerprint[64] = '\0';
+    return 1;
 }

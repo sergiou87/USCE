@@ -20,6 +20,8 @@ type
   TLocalHTTPReply = function(Response: Pointer; Status: LongInt; ContentType, Body: PAnsiChar;
     Length: Cardinal): LongInt; cdecl;
   TLocalHTTPRandom = function(Buffer: Pointer; Length: Cardinal): LongInt; cdecl;
+  TLocalHTTPCreateIdentity = function(Pem: PAnsiChar; Capacity: Cardinal): Cardinal; cdecl;
+  TLocalHTTPFingerprint = function(Pem, Fingerprint: PAnsiChar; Capacity: Cardinal): LongInt; cdecl;
 
   TLocalHTTP = class
   private
@@ -34,6 +36,8 @@ type
     Body: TLocalHTTPBody;
     Reply: TLocalHTTPReply;
     Random: TLocalHTTPRandom;
+    CreateIdentity: TLocalHTTPCreateIdentity;
+    Fingerprint: TLocalHTTPFingerprint;
     destructor Destroy; override;
     function Load(const LibraryPath: string): Boolean;
     function RandomToken(Bytes: Integer): string;
@@ -58,9 +62,11 @@ begin
   Body := TLocalHTTPBody(GetProcedureAddress(FLibrary, 'usce_http_body'));
   Reply := TLocalHTTPReply(GetProcedureAddress(FLibrary, 'usce_http_reply'));
   Random := TLocalHTTPRandom(GetProcedureAddress(FLibrary, 'usce_http_random'));
+  CreateIdentity := TLocalHTTPCreateIdentity(GetProcedureAddress(FLibrary, 'usce_http_create_identity'));
+  Fingerprint := TLocalHTTPFingerprint(GetProcedureAddress(FLibrary, 'usce_http_identity_fingerprint'));
   Result := Assigned(Start) and Assigned(Stop) and Assigned(Port) and Assigned(Running) and
     Assigned(Method) and Assigned(Path) and Assigned(Header) and Assigned(Body) and
-    Assigned(Reply) and Assigned(Random);
+    Assigned(Reply) and Assigned(Random) and Assigned(CreateIdentity) and Assigned(Fingerprint);
   if not Result then
   begin
     UnloadLibrary(FLibrary);

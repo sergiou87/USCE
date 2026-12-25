@@ -53,5 +53,21 @@ int main() {
     server.reset();
     server.reset(usce_http_start("127.0.0.1", port, nullptr, nullptr, respond, nullptr));
     if (!expect(server != nullptr, "shutdown released listening port")) return 1;
+
+    char pem[4096];
+    char fingerprint[65];
+    if (!expect(usce_http_create_identity(pem, sizeof(pem)) > 0, "generate owner TLS identity") ||
+        !expect(usce_http_identity_fingerprint(pem, fingerprint, sizeof(fingerprint)) == 1 &&
+                std::string(fingerprint).size() == 64, "fingerprint generated certificate")) return 1;
+    std::unique_ptr<void, decltype(&usce_http_stop)> tls(
+        usce_http_start("127.0.0.1", 0, pem, pem, respond, nullptr), usce_http_stop);
+    if (!expect(tls != nullptr, "bind owner TLS listener")) return 1;
+    httplib::SSLClient trusted("127.0.0.1", usce_http_port(tls.get()));
+    trusted.set_ca_cert_store(httplib::tls::create_ca_store(pem, std::char_traits<char>::length(pem)));
+    trusted.enable_server_hostname_verification(false);
+    const auto secure = trusted.Get("/token", httplib::Headers{{"Authorization", "Bearer owner"}});
+    if (!expect(secure && secure->body == "Bearer owner", "serve requests over TLS")) return 1;
+    httplib::SSLClient untrusted("127.0.0.1", usce_http_port(tls.get()));
+    if (!expect(!untrusted.Get("/token"), "unpaired client does not trust the local certificate")) return 1;
     std::cout << "Local HTTP transport: passed\n";
 }
