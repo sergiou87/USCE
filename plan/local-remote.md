@@ -1,0 +1,121 @@
+# USCE Local Remote: implementation plan
+
+Build Local Remote on `sergio-additions` as an opt-in feature of the desktop game.
+USCE runs the local server while the game is open. Players join from a browser
+without installing anything; the owner uses Flutter to control the game and
+manage the library. A future karaoke-box setup runs the same game, server, and
+clients with appliance-specific startup and Wi-Fi settings.
+
+## 1. Build the local server and access model
+
+- Run the HTTP server on a background thread. It serves the player web app and
+  a versioned API shared with Flutter. The game thread publishes read-only
+  snapshots and applies commands from a bounded queue. Network requests,
+  downloads, and file operations stay off the game thread.
+- Reuse the command semantics and game-side handlers from the
+  [native remote API](../docs/usce-game-bridge-ipc.md), including acknowledgments,
+  catalog identities, and screen restrictions. Keep the existing hosted
+  companion working independently.
+- Add a **Local Remote** setting, off by default. When enabled, show the actual
+  address and whether the server is listening. Handle a busy port, firewall
+  restrictions, and network changes without interrupting gameplay.
+- Give players a **room QR and URL**. Give the owner a **separate Flutter pairing
+  flow** with a short-lived challenge and explicit confirmation in USCE. Keep
+  owner pairing across restarts and make paired devices revocable from the game.
+  Enforce permissions on every request: a player session cannot call owner
+  operations by making a direct API request. Settle LAN transport and session
+  protection before enabling owner controls outside development.
+
+**First milestone:** on Windows and macOS, open USCE normally, scan the room QR,
+request a song from the browser, and approve and start it from Flutter. It works
+without internet access, and a player cannot start the song or navigate the TV.
+
+## 2. Build the player web app
+
+- Make the room usable in an ordinary phone browser. Players can search the
+  installed library, request a song, vote on pending requests, and see what's
+  playing and what's next.
+- Keep requests separate from the approved playback queue. A vote can move a
+  request up the requests list. The owner decides what gets queued and when it
+  starts. Leave automatic advancement for a later, explicit owner setting.
+- Start with one vote per player session per request, no duplicate pending
+  requests for the same song, and reasonable request limits. Use stable song
+  identities so a library refresh can't turn a pending request into a different
+  song. Keep the room and its requests session-scoped for the first release.
+
+**Done when:** several phones can join, request and vote while a song is playing,
+without changing the game screen or interrupting playback.
+
+## 3. Build the Flutter owner remote
+
+- Bring the existing Flutter client from `ultrastar-songs-finder/mobile/` into the
+  repo with its source and assets, preserving attribution and checking
+  redistribution permissions. Reuse its discovery and manual address entry,
+  along with the UltraStar España catalog and `.torrent` import flows. Adapt its
+  `lib/server.dart` client to USCE's API.
+- Give the owner a request inbox and controls to approve, dismiss, and reorder
+  songs. Add direct playback actions such as **Start next**, **Pause**, **Resume**,
+  and **Skip** where the current game state permits them.
+- Add a D-pad with **Up, Down, Left, Right, OK, and Back** for general navigation.
+  Route those actions through USCE's own input handling. They should work
+  independently of which desktop app has focus, without moving the OS cursor or
+  injecting OS keystrokes. Add an in-game touchpad only if playtesting identifies
+  a screen that needs it.
+- Expose a small set of settings that are useful during a session. Use the
+  existing apply and save paths so a remote change doesn't commit unrelated
+  edits someone has open on the TV.
+
+**Done when:** the owner can get from the main menu through song selection,
+player setup, singing, and results using Flutter. Local and remote actions
+respect the same modal, transition, and lockdown rules.
+
+## 4. Add owner-only song installation and deletion
+
+- **Install:** Extract the reusable libtorrent work from
+  `ultrastar-songs-finder/downloads.py` into a command-line helper. USCE launches
+  it only for a download job and reads progress off the game thread. Start with
+  one active job. Validate the package, stage it outside the scanner's view, and
+  publish without overwriting files. Use USCE's configured song directories and
+  [existing library refresh](../src/base/USongs.pas). Show when files are installed
+  but the refreshed catalog isn't ready yet.
+- **Delete:** Identify songs by catalog ID and revision, reject stale requests
+  and songs in use, and move the chart and unshared media to recoverable trash.
+  Preserve scores, shared media, and unrelated files. Refresh the catalog and
+  mark any affected room requests unavailable.
+- **Package:** Ship the helper and its dependencies for Windows, macOS, and
+  Linux. Users shouldn't need to install Python or libtorrent themselves. If the
+  helper is missing or fails to launch, report that installation is unavailable
+  while leaving the rest of Local Remote usable.
+
+**Done when:** the owner can install a song from Flutter and players can request
+it without a game restart. Cancelling a download or killing the helper leaves no
+partial song visible. Deleting a song removes it from the live catalog without
+losing scores or shared media.
+
+## 5. Validate desktop releases, then add the appliance profile
+
+Test the packaged feature on Windows, macOS, and Linux with real phones. Cover
+firewall prompts, reconnects, simultaneous clients, pairing revocation, and game
+shutdown. Check playback and input responsiveness while clients browse and a
+download runs. Verify that upgrades preserve existing libraries, settings, and
+scores.
+
+Later, the **karaoke-box installer** adds fullscreen auto-start, crash restart,
+and the Local Remote defaults. If the box is already on Ethernet or Wi-Fi, the
+desktop room and owner pairing flows work as-is. If it needs first-boot Wi-Fi
+setup, add an optional OS-specific backend: USCE draws the setup QR codes on its
+own screen, a phone browser completes setup, and a failed join restores the
+temporary hotspot. That work should require no changes to the player room or
+Flutter API.
+
+## Commit sequence
+
+Work directly on `sergio-additions` in focused commits with descriptive messages.
+No pull requests are planned for this branch. Use these milestones to organize
+the commits:
+
+1. Prove the paired end-to-end flow from browser request to Flutter approval and start.
+2. Add the player room and voting.
+3. Add owner navigation and settings.
+4. Add song management and package the download helper.
+5. Add the appliance profile when desktop support is ready.
