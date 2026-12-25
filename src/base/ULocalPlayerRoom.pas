@@ -84,13 +84,13 @@ const
 
 function DefaultLocalAddress: string;
 var
-  Socket: TSocket;
+  Socket: LongInt;
   Target, Local: TInetSockAddr;
   AddressLength: TSockLen;
 begin
   Result := '127.0.0.1';
   Socket := fpSocket(AF_INET, SOCK_DGRAM, 0);
-  if Socket = TSocket(-1) then Exit;
+  if Socket = -1 then Exit;
   try
     FillChar(Target, SizeOf(Target), 0);
     Target.sin_family := AF_INET;

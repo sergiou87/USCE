@@ -54,6 +54,23 @@ int main() {
     server.reset(usce_http_start("127.0.0.1", port, nullptr, nullptr, respond, nullptr));
     if (!expect(server != nullptr, "shutdown released listening port")) return 1;
 
+    const socket_t stalled = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(port);
+    if (!expect(stalled != INVALID_SOCKET &&
+                connect(stalled, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0,
+                "connect an incomplete request")) return 1;
+    const char prefix[] = "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\n";
+    send(stalled, prefix, static_cast<int>(sizeof(prefix) - 1), 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto stop_started = std::chrono::steady_clock::now();
+    server.reset();
+    httplib::detail::close_socket(stalled);
+    if (!expect(std::chrono::steady_clock::now() - stop_started < std::chrono::seconds(1),
+                "shutdown interrupts an incomplete HTTP request")) return 1;
+
     char pem[4096];
     char fingerprint[65];
     if (!expect(usce_http_create_identity(pem, sizeof(pem)) > 0, "generate owner TLS identity") ||

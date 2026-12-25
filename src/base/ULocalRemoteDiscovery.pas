@@ -14,7 +14,7 @@ uses SysUtils, Sockets;
 procedure AnnounceLocalOwner(const Address: string; Port: Word; const Fingerprint: string);
 var
   Packet: RawByteString;
-  Socket: TSocket;
+  Socket: LongInt;
   Local, Group: TInetSockAddr;
   IPAddress: in_addr;
   InstanceName, HostName, ServiceName, Identity: RawByteString;
@@ -54,7 +54,7 @@ begin
   RecordBytes(HostName, 1, $8001, Identity);
 
   Socket := fpSocket(AF_INET, SOCK_DGRAM, 0);
-  if Socket = TSocket(-1) then Exit;
+  if Socket = -1 then Exit;
   try
     FillChar(Local, SizeOf(Local), 0);
     Local.sin_family := AF_INET;

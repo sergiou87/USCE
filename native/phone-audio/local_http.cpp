@@ -6,17 +6,127 @@
 #include <qrcodegen.hpp>
 
 #include <memory>
+#include <mutex>
+#include <condition_variable>
+#include <map>
 #include <thread>
+#include <functional>
 
 namespace {
+struct ActiveConnections {
+    std::mutex lock;
+    std::condition_variable wake;
+    using Clock = std::chrono::steady_clock;
+    struct Entry { socket_t socket; Clock::time_point deadline; };
+    std::map<uint64_t, Entry> deadlines;
+    uint64_t next_id = 0;
+    bool stopping = false;
+    uint64_t pending = 0;
+
+    void close_expired() {
+        std::unique_lock<std::mutex> guard(lock);
+        while (!stopping) {
+            wake.wait_for(guard, std::chrono::milliseconds(100));
+            const auto now = Clock::now();
+            for (auto it = deadlines.begin(); it != deadlines.end();) {
+                if (now < it->second.deadline) {
+                    ++it;
+                    continue;
+                }
+                httplib::detail::shutdown_socket(it->second.socket);
+                httplib::detail::close_socket(it->second.socket);
+                if (pending == it->first) pending = 0;
+                it = deadlines.erase(it);
+            }
+        }
+    }
+
+    void stop() {
+        std::lock_guard<std::mutex> guard(lock);
+        stopping = true;
+        for (const auto &entry : deadlines) {
+            httplib::detail::shutdown_socket(entry.second.socket);
+            httplib::detail::close_socket(entry.second.socket);
+        }
+        deadlines.clear();
+        pending = 0;
+        wake.notify_all();
+    }
+
+    bool admit(socket_t socket) {
+        // Keep an owned alias for the watchdog. The HTTP library closes the
+        // original descriptor before returning, and its number can be reused.
+#ifdef _WIN32
+        WSAPROTOCOL_INFO info{};
+        socket_t watch_socket = INVALID_SOCKET;
+        if (WSADuplicateSocket(socket, GetCurrentProcessId(), &info) == 0) {
+            watch_socket = WSASocket(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO,
+                                     FROM_PROTOCOL_INFO, &info, 0, WSA_FLAG_OVERLAPPED);
+        }
+#else
+        const socket_t watch_socket = fcntl(socket, F_DUPFD_CLOEXEC, 0);
+#endif
+        if (watch_socket == INVALID_SOCKET) return false;
+        std::lock_guard<std::mutex> guard(lock);
+        if (stopping) {
+            httplib::detail::close_socket(watch_socket);
+            return false;
+        }
+        const auto id = ++next_id;
+        deadlines.emplace(id, Entry{watch_socket, Clock::now() + std::chrono::seconds(8)});
+        pending = id;
+        return true;
+    }
+
+    uint64_t take_pending() {
+        std::lock_guard<std::mutex> guard(lock);
+        return std::exchange(pending, 0);
+    }
+
+    void finished(uint64_t id) {
+        std::lock_guard<std::mutex> guard(lock);
+        const auto entry = deadlines.find(id);
+        if (entry == deadlines.end()) return;
+        httplib::detail::close_socket(entry->second.socket);
+        deadlines.erase(entry);
+    }
+};
+
+// The accept loop calls enqueue immediately after admit, on the same thread.
+// HTTP parsing and TLS remain entirely inside the upstream library.
+class BoundedTaskQueue final : public httplib::TaskQueue {
+public:
+    explicit BoundedTaskQueue(ActiveConnections &connections) : connections_(connections) {}
+
+    bool enqueue(std::function<void()> task) override {
+        auto &connections = connections_;
+        const auto id = connections.take_pending();
+        const bool accepted = pool_.enqueue([id, &connections, task = std::move(task)] {
+            const auto finish = httplib::detail::scope_exit([&] { connections.finished(id); });
+            task();
+        });
+        if (!accepted) connections.finished(id);
+        return accepted;
+    }
+
+    void shutdown() override { pool_.shutdown(); }
+
+private:
+    ActiveConnections &connections_;
+    httplib::ThreadPool pool_{4, 4, 16};
+};
+
 struct LocalHttpServer {
+    ActiveConnections connections;
     std::unique_ptr<httplib::Server> server;
-    std::thread listener;
+    std::thread listener, watchdog;
     uint16_t port = 0;
 
     ~LocalHttpServer() {
         if (server) server->stop();
+        connections.stop();
         if (listener.joinable()) listener.join();
+        if (watchdog.joinable()) watchdog.join();
     }
 };
 }
@@ -46,7 +156,10 @@ void *usce_http_start(const char *address, uint16_t port, const char *certificat
             httplib::set_socket_opt(socket, SOL_SOCKET, SO_REUSEADDR, 1);
 #endif
         });
-        server.new_task_queue = [] { return new httplib::ThreadPool(4, 4, 16); };
+        auto &connections = local->connections;
+        server.set_keep_alive_parking(false);
+        server.set_accept_handler([&connections](socket_t socket) { return connections.admit(socket); });
+        server.new_task_queue = [&connections] { return new BoundedTaskQueue(connections); };
         server.set_read_timeout(2);
         server.set_write_timeout(2);
         server.set_keep_alive_max_count(1);
@@ -66,6 +179,7 @@ void *usce_http_start(const char *address, uint16_t port, const char *certificat
                                     : server.bind_to_any_port(address);
         if (bound_port <= 0) return nullptr;
         local->port = static_cast<uint16_t>(bound_port);
+        local->watchdog = std::thread([&connections] { connections.close_expired(); });
         local->listener = std::thread([&server] {
             try {
                 server.listen_after_bind();
