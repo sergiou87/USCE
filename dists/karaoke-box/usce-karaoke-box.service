@@ -1,0 +1,25 @@
+[Unit]
+Description=UltraStar Community Edition karaoke box
+After=systemd-user-sessions.service sound.target
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=karaoke
+SupplementaryGroups=audio video render input
+PAMName=login
+WorkingDirectory=/home/karaoke
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+Environment=SDL_VIDEODRIVER=kmsdrm
+ExecStart=/usr/bin/usce --karaoke-box
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

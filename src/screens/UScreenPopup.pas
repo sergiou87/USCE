@@ -179,7 +179,9 @@ type
           Handler: TPopupErrorHandler; HandlerData: Pointer; DefaultInteraction: integer;
           CancelValue: integer; const Title: UTF8String = ''); overload;
       function Draw: boolean; override;
-      procedure ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer);
+      procedure ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer); overload;
+      procedure ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer;
+        const Captions: array of UTF8String; Handler: TPopupErrorHandler); overload;
   end;
 
   TScreenPopupError = class(TScreenPopup)
@@ -1904,9 +1906,15 @@ begin
 end;
 
 procedure TScreenPopup.ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer);
+begin
+  ShowQRPopup(Msg, Modules, Width, ['OK'], nil);
+end;
+
+procedure TScreenPopup.ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer;
+  const Captions: array of UTF8String; Handler: TPopupErrorHandler);
 var
-  Size, Step, X, Y, BoxX, BoxY, BoxW, BoxH: Single;
-  Row, Column, Count: Integer;
+  Size, Step, X, Y, BoxX, BoxY, BoxW, BoxH, ButtonLeft, ButtonSpan: Single;
+  Row, Column, Count, I: Integer;
 
   procedure AddQuad(QX, QY, Side, Color: Single);
   begin
@@ -1926,7 +1934,7 @@ var
   end;
 
 begin
-  ShowPopup(Msg);
+  ShowPopup(Msg, Captions, Handler, nil, 0, -1);
   if (Width <= 0) or (Width * Width <> Length(Modules)) then Exit;
 
   BoxW := Min(RenderW * 0.84, 710);
@@ -1951,8 +1959,15 @@ begin
     Text[1].Y := BoxY + BoxH * 0.035;
     Text[1].Align := 1;
   end;
-  Button[0].X := BoxX + (BoxW - Button[0].W) / 2;
-  Button[0].Y := BoxY + BoxH - Button[0].H - 12;
+  ButtonSpan := 0;
+  for I := 0 to fButtonCount - 1 do ButtonSpan := ButtonSpan + Button[I].W + 12;
+  ButtonLeft := BoxX + (BoxW - ButtonSpan + 12) / 2;
+  for I := 0 to fButtonCount - 1 do
+  begin
+    Button[I].X := ButtonLeft;
+    Button[I].Y := BoxY + BoxH - Button[I].H - 12;
+    ButtonLeft := ButtonLeft + Button[I].W + 12;
+  end;
 
   Step := Max(1, Floor(Min(BoxW * 0.82, BoxH * 0.53) / (Width + 8)));
   Size := Step * (Width + 8);

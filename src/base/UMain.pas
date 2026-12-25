@@ -158,6 +158,7 @@ var
   LocalOwnerPopupOpen: Boolean;
   LocalPairingQR: Boolean;
   LocalRoomStopping: Boolean;
+  LocalRoomBoxDismissed, LocalRoomDisabledForRun: Boolean;
   LocalRoomPlayingTitle, LocalRoomPlayingArtist: UTF8String;
   LocalRoomRefreshRequested: Boolean;
   LocalRoomRefreshAfter: QWord;
@@ -339,7 +340,7 @@ var
 
 begin
   Address := Params.LocalRemoteAddress;
-  if (Address = '') and not Ini.LocalRemoteEnabled then Exit;
+  if LocalRoomDisabledForRun or ((Address = '') and not Ini.LocalRemoteEnabled and not Params.KaraokeBox) then Exit;
   if (Address <> '') and (not TryStrToHostAddr(Address, IPAddress) or (Address = '0.0.0.0')) then
   begin
     Log.LogError('Local player room requires a specific IPv4 address', 'Local Remote');
@@ -398,10 +399,13 @@ procedure EnableLocalRemote(Approved: Boolean; Data: Pointer);
 begin
   LocalOwnerPopupOpen := False;
   if not Approved then Exit;
+  LocalRoomDisabledForRun := False;
   Ini.LocalRemoteEnabled := True;
   Ini.SaveLocalRemote;
   StartLocalPlayerRoom;
 end;
+
+procedure HandleLocalRemoteCode(Value: Integer; Data: Pointer); forward;
 
 procedure OpenLocalRemoteCode(Owner: Boolean);
 var
@@ -423,7 +427,13 @@ begin
   if Owner then
     ScreenPopupInfo.ShowQRPopup(Language.Translate('LOCAL_REMOTE_PAIRING_LINK'), Modules, Width)
   else
-    ScreenPopupInfo.ShowQRPopup(Format(Language.Translate('LOCAL_REMOTE_ROOM_LINK'), [Link]), Modules, Width);
+    ScreenPopupInfo.ShowQRPopup(Format(Language.Translate('LOCAL_REMOTE_ROOM_LINK'), [Link]), Modules, Width,
+      [Language.Translate('LOCAL_REMOTE_OWNER'), Language.Translate('LOCAL_REMOTE_CLOSE')], @HandleLocalRemoteCode);
+end;
+
+procedure HandleLocalRemoteCode(Value: Integer; Data: Pointer);
+begin
+  if (Value = 0) and Assigned(LocalPlayerRoom) then OpenLocalRemoteCode(True);
 end;
 
 procedure LocalRemoteMenu(Value: Integer; Data: Pointer);
@@ -437,6 +447,7 @@ begin
       Ini.LocalRemoteEnabled := False;
       Ini.SaveLocalRemote;
       Params.LocalRemoteAddress := '';
+      LocalRoomDisabledForRun := True;
       LocalRoomStopping := True;
       LocalPlayerRoom.RequestStop;
     end;
@@ -499,6 +510,13 @@ begin
     end;
     Exit;
   end;
+  if Params.KaraokeBox and not LocalRoomBoxDismissed and not LibraryLockdown.Active and
+    not ModalPopupOpen and not Assigned(Display.NextScreen) and (Display.CurrentScreen = @ScreenMain) and
+    (LocalPlayerRoom.PlayerLink <> '') then
+  begin
+    LocalRoomBoxDismissed := True;
+    OpenLocalRemoteCode(False);
+  end;
   LocalPlayerRoom.PublishVolume(Ini.AudioVolume);
   if not LocalOwnerPopupOpen and not LibraryLockdown.Active and
     (not ModalPopupOpen or (LocalPairingQR and Assigned(ScreenPopupInfo) and ScreenPopupInfo.Visible)) and
@@ -559,7 +577,10 @@ begin
   LocalRoomStatusReported := (Port <> 0) or (Error <> '');
   if Error <> '' then Log.LogError(Error, 'Local Remote')
   else if (Port <> 0) and (Params.LocalRemoteAddress <> '') and IsConsole then
+  begin
     WriteLn('Local player room: ', LocalPlayerRoom.PlayerLink);
+    Flush(Output);
+  end;
 end;
 
 procedure Main;

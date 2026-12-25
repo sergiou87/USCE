@@ -77,6 +77,7 @@ type
 
       Renderer: string;
       LocalRemoteAddress: string;
+      KaraokeBox: Boolean;
       Lockdown: boolean;
       PlaylistName: UTF8String;
       PlaybackResults, PlaybackHighScores, PlaybackSongDisplay, PlaybackSingingDisplay: integer;
@@ -147,6 +148,7 @@ begin
   writeln('  '+ Fmt(cSong + ' <file>') +' : Sing only the given song file, then exit');
   writeln('  -screens <1|2> : Override the saved player displays for this run');
   writeln('  --local-remote <IPv4 address> : Start the experimental local player room');
+  writeln('  --karaoke-box : Start fullscreen with Local Remote enabled for this run');
   writeln('  -lockdown -playlist <name> -password <password> (always repeats)');
   writeln('  -results / -highscores <manual|skip|5|10|20|30|40|50|60>');
   writeln('  -song-display <lyrics-progress|lyrics|progress|none>');
@@ -226,6 +228,8 @@ begin
       // boolean triggers
       if Command = 'lockdown' then
         Lockdown := true
+      else if Command = '-karaoke-box' then
+        KaraokeBox := True
       else if Command = '-local-remote' then
       begin
         if (I < PCount) and (ParamStr(I + 1) <> '') and (ParamStr(I + 1)[1] <> '-') then
@@ -409,6 +413,8 @@ begin
   Log.LogInfo('SongPath: ' + SongPath);
   Log.LogInfo('ScoreFile: ' + ScoreFile);
 }
+
+  if KaraokeBox then ScreenMode := scmFullscreen;
 
   if Lockdown then
   begin
