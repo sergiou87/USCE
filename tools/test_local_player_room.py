@@ -21,7 +21,7 @@ def read_line(stream):
     return lines.get(timeout=8).strip()
 
 
-def run_room(fixture, library, state):
+def run_room(fixture, library, state, dart, mobile):
     with subprocess.Popen([str(fixture), str(library), str(state)], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as process:
         try:
@@ -122,6 +122,30 @@ def run_room(fixture, library, state):
             assert owner not in state.read_text(encoding='utf-8')
             assert call('request', {'catalogKey': 'first'}, player)[0] == 200
 
+            if dart:
+                dart_invitation = game('pair')
+                with subprocess.Popen([dart, 'run', 'tool/check_owner_flow.dart', dart_invitation],
+                                      cwd=mobile, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      text=True) as phone:
+                    try:
+                        assert read_line(phone.stdout) == 'ready to confirm'
+                        assert game('confirm') == 'confirmed'
+                        phone.stdin.write('confirmed\n')
+                        phone.stdin.flush()
+                        assert read_line(phone.stdout) == 'ready to start'
+                        for _ in range(20):
+                            reply = game('start-if-ready')
+                            if reply == 'accepted':
+                                break
+                        assert reply == 'accepted'
+                        print(read_line(phone.stdout))
+                        assert phone.wait(timeout=5) == 0
+                    finally:
+                        if phone.poll() is None:
+                            phone.kill()
+                assert owner_call('room', {}, owner)[0] == 401
+                assert call('request', {'catalogKey': 'first'}, player)[0] == 200
+
             assert game('clear') == 'cleared'
             assert not call('room', {}, player)[1]['requests'][0]['available']
             assert call('catalog', {'snapshotId': catalog['snapshotId']}, player)[1]['error'] == 'snapshot_changed'
@@ -137,6 +161,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fpc', default='fpc')
     parser.add_argument('--library', type=Path, required=True)
+    parser.add_argument('--dart', help='Also run the actual Flutter owner API adapter with Dart')
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     extension = '.exe' if sys.platform == 'win32' else ''
@@ -147,7 +172,7 @@ def main():
                            check=True, timeout=60)
         subprocess.run([str(Path(output) / ('local_song_requests_test' + extension))], check=True, timeout=15)
         run_room(Path(output) / ('local_player_room_fixture' + extension), args.library.resolve(),
-                 Path(output) / 'state' / 'owner.json')
+                 Path(output) / 'state' / 'owner.json', args.dart, root / 'mobile')
         print('Local player room: guest voting, pinned TLS, local owner confirmation, approved start, '
               'catalog refresh and shutdown passed')
 

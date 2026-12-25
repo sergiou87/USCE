@@ -1,0 +1,151 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+
+class OwnerApiException implements Exception {
+  const OwnerApiException(this.code);
+
+  final String code;
+}
+
+class OwnerInvitation {
+  const OwnerInvitation(this.address, this.fingerprint, this.code);
+
+  factory OwnerInvitation.parse(String input) {
+    final uri = Uri.tryParse(input.trim());
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        !uri.hasPort ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        !{'', '/'}.contains(uri.path)) {
+      throw const OwnerApiException('invalid_invitation');
+    }
+    final values = Uri.splitQueryString(uri.fragment);
+    final fingerprint = values['pin']?.toLowerCase();
+    final code = values['code']?.toUpperCase();
+    if (fingerprint == null ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(fingerprint) ||
+        code == null ||
+        !RegExp(r'^[A-F0-9]{16}$').hasMatch(code)) {
+      throw const OwnerApiException('invalid_invitation');
+    }
+    return OwnerInvitation(uri.removeFragment(), fingerprint, code);
+  }
+
+  final Uri address;
+  final String fingerprint;
+  final String code;
+}
+
+class OwnerApi {
+  OwnerApi(this.address, this.fingerprint, {this.token})
+    : _client = HttpClient(context: SecurityContext(withTrustedRoots: false)) {
+    _client.connectionTimeout = _timeout;
+    _client.findProxy = (_) => 'DIRECT';
+    _client.badCertificateCallback = (certificate, host, port) =>
+        host == address.host &&
+        port == address.port &&
+        sha256.convert(certificate.der).toString() == fingerprint;
+  }
+
+  static const _timeout = Duration(seconds: 5);
+  final Uri address;
+  final String fingerprint;
+  final HttpClient _client;
+  String? token;
+
+  Future<Map<String, dynamic>> _post(
+    String route, [
+    Map<String, Object> values = const {},
+  ]) async {
+    final request = await _client
+        .postUrl(address.replace(path: '/api/v1/owner/$route'))
+        .timeout(_timeout);
+    request.followRedirects = false;
+    request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+    final session = token;
+    if (session != null) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $session');
+    }
+    request.write(jsonEncode(values));
+    final response = await request.close().timeout(_timeout);
+    final text = await response
+        .transform(utf8.decoder)
+        .join()
+        .timeout(_timeout);
+    final body = jsonDecode(text) as Map<String, dynamic>;
+    if (response.statusCode >= 300) {
+      throw OwnerApiException(body['error'] as String? ?? 'request_failed');
+    }
+    return body;
+  }
+
+  Future<String> claim(String code) async =>
+      (await _post('pair', {'code': code}))['claim'] as String;
+
+  Future<bool> completePairing(String claim) async {
+    final data = await _post('complete', {'claim': claim});
+    token = data['token'] as String?;
+    return token != null;
+  }
+
+  Future<List<OwnerRequest>> requests() async {
+    final data = await _post('room');
+    return (data['requests'] as List<dynamic>)
+        .map((value) => OwnerRequest.fromJson(value as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  Future<void> approve(int id) async => _post('approve', {'id': id});
+
+  Future<void> dismiss(int id) async => _post('dismiss', {'id': id});
+
+  Future<void> start(int id) => _command('start', {'id': id});
+
+  Future<void> control(String command) =>
+      _command('control', {'command': command});
+
+  Future<void> _command(String route, Map<String, Object> args) async {
+    final queued = await _post(route, args);
+    for (var attempt = 0; attempt < 10; attempt++) {
+      final result = await _post('command', {'id': queued['id'] as int});
+      final status = result['status'] as String;
+      if (status == 'accepted') return;
+      if (status != 'queued' && status != 'executing') {
+        throw OwnerApiException(status);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    throw const OwnerApiException('command_timeout');
+  }
+
+  void close() => _client.close(force: true);
+}
+
+class OwnerRequest {
+  const OwnerRequest(
+    this.id,
+    this.title,
+    this.votes,
+    this.approved,
+    this.available,
+  );
+
+  factory OwnerRequest.fromJson(Map<String, dynamic> json) => OwnerRequest(
+    json['id'] as int,
+    json['title'] as String,
+    json['votes'] as int,
+    json['approved'] as bool,
+    json['available'] as bool,
+  );
+
+  final int id;
+  final String title;
+  final int votes;
+  final bool approved;
+  final bool available;
+}

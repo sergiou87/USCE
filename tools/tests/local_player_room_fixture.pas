@@ -43,12 +43,25 @@ begin
         Room.ConfirmOwnerPairing(True);
         WriteLn('confirmed');
       end
-      else if Line = 'start' then
+      else if (Line = 'start') or (Line = 'start-if-ready') then
       begin
-        if not Room.TakeOwnerCommand(Command) then raise Exception.Create('Missing start command');
-        if Command.CatalogKey <> 'first' then raise Exception.Create('Wrong song identity');
-        Room.FinishOwnerCommand(Command, '');
-        WriteLn('accepted');
+        Deadline := GetTickCount64 + 100;
+        repeat
+          if Room.TakeOwnerCommand(Command) then Break;
+          Sleep(5);
+        until GetTickCount64 >= Deadline;
+        if Command.Id = 0 then
+        begin
+          if Line = 'start' then raise Exception.Create('Missing start command');
+          WriteLn('waiting');
+        end
+        else
+        begin
+          if Command.CatalogKey <> 'first' then raise Exception.Create('Wrong song identity');
+          Room.FinishOwnerCommand(Command, '');
+          Command := Default(TLocalOwnerCommand);
+          WriteLn('accepted');
+        end;
       end
       else if Line = 'clear' then
       begin

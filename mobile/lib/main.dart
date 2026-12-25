@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nsd/nsd.dart' show Service;
 
 import 'catalog.dart';
+import 'owner_page.dart';
 import 'server.dart';
 import 'server_discovery.dart';
 import 'song_details.dart';
@@ -24,7 +25,7 @@ class UltraStarApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'UltraStar Songs Finder',
+    title: 'UltraStar Owner Remote',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -33,7 +34,7 @@ class UltraStarApp extends StatelessWidget {
         border: OutlineInputBorder(),
       ),
     ),
-    home: const _Home(),
+    home: OwnerPage(legacyFinder: (_) => const _Home()),
   );
 }
 
