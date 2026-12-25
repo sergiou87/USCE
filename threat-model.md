@@ -55,3 +55,20 @@ media to the current catalog; it does not provide arbitrary file access.
 Outgoing messages/media work are bounded and handled on the I/O thread. Slow-stage
 diagnostics do not record audio samples. See the [native runtime reference](docs/native-phone-audio.md)
 and [API contract](docs/usce-game-bridge-ipc.md).
+
+## Optional Local Remote
+
+Local Remote listens only when enabled and on a selected interface. The player
+HTTP room assumes a trusted local network. Its short-lived room sessions expose
+public catalog metadata and support requests and votes; they cannot authorize
+playback, settings, or file changes. The owner API is a separate TLS listener
+with an on-screen certificate pin, explicit local pairing approval, and a
+revocable bearer. Multicast announcements are address hints, not authority.
+
+Network callbacks do not access game objects. USCE revalidates queued owner
+commands against the active screen and current catalog. Song helpers run as
+the game user, handle one job at a time, and receive only configured filesystem
+roots and game-resolved chart paths. Installation stages files outside the
+catalog and publishes without overwrite; deletion checks the chart revision
+and preserves media when it cannot prove it is unshared. See
+[Local Remote](docs/local-remote.md) for setup and recovery.

@@ -154,7 +154,8 @@ var
   RemoteCommandQueue: array of PRemoteCommandData;
   LocalPlayerRoom: TLocalPlayerRoom;
   LocalRoomLibraryRevision: QWord;
-  LocalRoomStatusReported: Boolean;
+   LocalRoomReportedError: string;
+   LocalRoomReportedPort: Word;
   LocalOwnerPopupOpen: Boolean;
   LocalPairingQR: Boolean;
   LocalRoomStopping: Boolean;
@@ -372,7 +373,8 @@ begin
     Page := ReadAsset('index.html');
     Script := ReadAsset('room.js');
     Styles := ReadAsset('room.css');
-    LocalRoomStatusReported := False;
+    LocalRoomReportedError := '';
+    LocalRoomReportedPort := 0;
     LocalRoomLibraryRevision := High(QWord);
     LocalRoomRefreshRequested := False;
     LocalRoomRefreshAfter := 0;
@@ -409,16 +411,21 @@ procedure HandleLocalRemoteCode(Value: Integer; Data: Pointer); forward;
 
 procedure OpenLocalRemoteCode(Owner: Boolean);
 var
-  Link: string;
+  Link, RoomCode, Error: string;
   Modules: TBytes;
   Width: Integer;
+  Port: Word;
 begin
   LocalPairingQR := False;
   if Owner then Link := LocalPlayerRoom.BeginOwnerPairing
   else Link := LocalPlayerRoom.PlayerLink;
   if Link = '' then
   begin
-    ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_NOT_READY'));
+    LocalPlayerRoom.Status(Port, RoomCode, Error);
+    if Error = 'bind_failed' then ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_BIND_FAILED'))
+    else if Error = 'owner_bind_failed' then ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_OWNER_BIND_FAILED'))
+    else if Error = 'transport_unavailable' then ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_TRANSPORT_MISSING'))
+    else ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_NOT_READY'));
     Exit;
   end;
   Width := LocalPlayerRoom.BuildQR(Link, Modules);
@@ -572,15 +579,15 @@ begin
     LocalRoomPlayingTitle := PlayingTitle;
     LocalRoomPlayingArtist := PlayingArtist;
   end;
-  if LocalRoomStatusReported then Exit;
-  LocalPlayerRoom.Status(Port, RoomCode, Error);
-  LocalRoomStatusReported := (Port <> 0) or (Error <> '');
-  if Error <> '' then Log.LogError(Error, 'Local Remote')
-  else if (Port <> 0) and (Params.LocalRemoteAddress <> '') and IsConsole then
+  if not LocalPlayerRoom.Status(Port, RoomCode, Error) then Exit;
+  if (Error <> '') and (Error <> LocalRoomReportedError) then Log.LogError(Error, 'Local Remote');
+  if (Port <> 0) and (Port <> LocalRoomReportedPort) and (Params.LocalRemoteAddress <> '') and IsConsole then
   begin
     WriteLn('Local player room: ', LocalPlayerRoom.PlayerLink);
     Flush(Output);
   end;
+  LocalRoomReportedError := Error;
+  LocalRoomReportedPort := Port;
 end;
 
 procedure Main;
@@ -1148,8 +1155,9 @@ var
   Reason: string;
   Song: TSong;
 begin
-  if not Assigned(LocalPlayerRoom) or LocalRoomStopping or
-    not LocalPlayerRoom.TakeOwnerCommand(Request) then Exit;
+  if not Assigned(LocalPlayerRoom) or LocalRoomStopping then Exit;
+  LocalPlayerRoom.FlushOwnerCommand;
+  if not LocalPlayerRoom.TakeOwnerCommand(Request) then Exit;
   Reason := 'game_unavailable';
   try
     if LibraryLockdown.Active then Exit;

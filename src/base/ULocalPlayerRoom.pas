@@ -36,6 +36,8 @@ type
     FCommandId: Cardinal;
     FCommandState: string;
     FCommandDeadline: QWord;
+    FFinishedOwnerCommand: TLocalOwnerCommand;
+    FFinishedOwnerReason: string;
     FRevokeRequested, FRevoking: Boolean;
     procedure Route(Request, Response: Pointer; Owner: Boolean);
     procedure RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
@@ -56,7 +58,7 @@ type
     function PublishSongs(Songs: TJSONArray): Boolean;
     function PublishPlaying(const Title, Artist: UTF8String): Boolean;
     procedure PublishVolume(Volume: Integer);
-    procedure Status(out Port: Word; out RoomCode, Error: string);
+    function Status(out Port: Word; out RoomCode, Error: string): Boolean;
     function PlayerLink: string;
     function BuildQR(const Text: string; out Modules: TBytes): Integer;
     function BeginOwnerPairing: string;
@@ -65,6 +67,7 @@ type
     procedure RevokeOwner;
     function TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
     procedure FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
+    procedure FlushOwnerCommand;
     function NeedsLibraryRefresh: Boolean;
     procedure CatalogRefreshed;
     function MoveChartToTrash(const Chart, Revision: string; out Error: string): Boolean;
@@ -398,8 +401,22 @@ end;
 
 procedure TLocalPlayerRoom.FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
 begin
-  EnterCriticalSection(FLock);
+  FFinishedOwnerCommand := Command;
+  FFinishedOwnerReason := Reason;
+  FlushOwnerCommand;
+end;
+
+procedure TLocalPlayerRoom.FlushOwnerCommand;
+var
+  Command: TLocalOwnerCommand;
+  Reason: string;
+begin
+  if (FFinishedOwnerCommand.Id = 0) or (TryEnterCriticalSection(FLock) = 0) then Exit;
   try
+    Command := FFinishedOwnerCommand;
+    Reason := FFinishedOwnerReason;
+    FFinishedOwnerCommand := Default(TLocalOwnerCommand);
+    FFinishedOwnerReason := '';
     if (Command.Id <> FCommandId) or (FCommandState <> 'executing') then Exit;
     if Reason = '' then
     begin
@@ -412,12 +429,15 @@ begin
   end;
 end;
 
-procedure TLocalPlayerRoom.Status(out Port: Word; out RoomCode, Error: string);
+function TLocalPlayerRoom.Status(out Port: Word; out RoomCode, Error: string): Boolean;
 begin
-  EnterCriticalSection(FLock);
+  Port := 0;
+  RoomCode := '';
+  Error := '';
+  Result := TryEnterCriticalSection(FLock) <> 0;
+  if not Result then Exit;
   try
     Port := FPort;
-    RoomCode := '';
     if Port <> 0 then RoomCode := FRoomCode;
     Error := FError;
   finally

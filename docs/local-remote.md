@@ -1,0 +1,48 @@
+# Local Remote
+
+Open **Local Remote** with **F7** in the main menu or Network options. It is off
+by default and runs while USCE is open. Choose **Invite players** for the phone
+browser QR or **Pair owner** for the separate Flutter pairing QR. A player can
+request and vote for songs but cannot start playback. The owner approves and
+orders requests, starts songs, and can use the D-pad inside USCE. Use **F9** to
+revoke the paired owner from the game.
+
+The room uses TCP 8765 and the owner uses TLS on TCP 8766. Discovery uses UDP
+5353; the printed or QR address also works without discovery. On a machine
+with several network interfaces, `--local-remote <IPv4 address>` overrides
+the automatically selected listen address for the run. No hosted relay or
+internet connection is needed for pairing, requests, or playback control.
+
+The room and vote sessions reset when the game closes. USCE stores the owner
+certificate and token digest in its per-user app configuration directory. The
+owner client pins the certificate from the QR and stores the token in the
+phone's secure storage. Discovery never supplies the trusted fingerprint.
+
+## Song management
+
+Install from UltraStar España or import a `.torrent` in the owner app. The
+helper is launched on demand and uses the `-songpath` directory if one was
+configured; otherwise it uses the game's user songs directory. When the game
+is on a screen where it cannot refresh the installed catalog, the job shows
+that the files are ready and the game is still waiting to refresh.
+
+To move an installed song to recoverable trash, return USCE to the main menu
+and select the song under **Installed songs** in the owner app. Restore a
+trashed song by moving its files back to their original relative paths. Shared
+media, scores, and unrelated files are left alone. If references cannot be
+verified, the helper keeps the media where it is.
+
+For local builds, use Python 3.13 (or 3.11 on Linux):
+
+```sh
+python -m pip install -r tools/local-remote/requirements.txt
+python tools/local-remote/install-wheel.py
+python tools/local-remote/build-helper.py --output game --notices-dir game/runtime
+```
+
+The macOS helper built with the current upstream wheel requires macOS 15 or
+later. This does not change the minimum OS for the USCE game or playback remote.
+If the helper is not present, the browser room and the owner controls still work.
+
+See [the karaoke-box profile](../dists/karaoke-box/README.md) for fullscreen
+startup and the optional Linux service.
