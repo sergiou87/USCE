@@ -163,6 +163,7 @@ var
   LocalRoomPlayingTitle, LocalRoomPlayingArtist: UTF8String;
   LocalRoomRefreshRequested: Boolean;
   LocalRoomRefreshAfter: QWord;
+  LocalTrashPreviewStopped: Boolean;
   LastRemoteCommandTick: cardinal = 0;
   BridgeSession: cardinal = 0;
   BridgeActive: boolean = false;
@@ -517,6 +518,13 @@ begin
     end;
     Exit;
   end;
+  if LocalPlayerRoom.LibraryMutationActive then
+    LocalPlayerRoom.StartTrash
+  else if LocalTrashPreviewStopped then
+  begin
+    LocalTrashPreviewStopped := False;
+    SoundLib.StartBgMusic;
+  end;
   if Params.KaraokeBox and not LocalRoomBoxDismissed and not LibraryLockdown.Active and
     not ModalPopupOpen and not Assigned(Display.NextScreen) and (Display.CurrentScreen = @ScreenMain) and
     (LocalPlayerRoom.PlayerLink <> '') then
@@ -563,8 +571,16 @@ begin
   if LocalPlayerRoom.NeedsLibraryRefresh and not LibraryLockdown.Active and not Songs.Processing and
     (GetTickCount64 >= LocalRoomRefreshAfter) then
   begin
-    LocalRoomRefreshRequested := Songs.RequestRefresh;
-    LocalRoomRefreshAfter := GetTickCount64 + 5000;
+    if LocalRoomRefreshRequested and (LocalRoomLibraryRevision = Songs.LibraryRevision) then
+    begin
+      LocalPlayerRoom.CatalogRefreshFailed;
+      LocalRoomRefreshRequested := False;
+    end
+    else
+    begin
+      LocalRoomRefreshRequested := Songs.RequestRefresh;
+      LocalRoomRefreshAfter := GetTickCount64 + 5000;
+    end;
   end;
   PlayingTitle := '';
   PlayingArtist := '';
@@ -1171,8 +1187,13 @@ begin
         Song := TSong(Songs.SongList[I]);
         if RemoteCatalogKey(Song) <> Request.CatalogKey then Continue;
         if Request.DeleteRevision <> Song.ChartRevision then Reason := 'song_changed'
-        else LocalPlayerRoom.MoveChartToTrash(Song.Path.Append(Song.FileName).GetAbsolutePath.ToNative,
-          Request.DeleteRevision, Reason);
+        else if LocalPlayerRoom.MoveChartToTrash(Song.Path.Append(Song.FileName).GetAbsolutePath.ToNative,
+          Request.DeleteRevision, Reason) then
+        begin
+          ScreenSong.StopMusicPreview;
+          AudioPlayback.Close;
+          LocalTrashPreviewStopped := True;
+        end;
         Exit;
       end;
       Exit;

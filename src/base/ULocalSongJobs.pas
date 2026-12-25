@@ -20,6 +20,7 @@ type
     FCancel: Boolean;
     FRefreshPending: Boolean;
     FLibraryMutation: Boolean;
+    FJobStarted, FHelperAvailable: Boolean;
     function ReserveJob(const Name: string; out Error: string): Boolean;
     procedure RunJob(const Torrent: RawByteString; const Chart, Revision: string);
     procedure SetState(const State, Name, Message: string; Progress: Integer);
@@ -28,13 +29,16 @@ type
   public
     constructor Create(const Helper, Destination: string; const Roots: TStringArray = nil);
     destructor Destroy; override;
+    procedure RequestStop;
     function Enqueue(const Torrent: RawByteString; out Error: string): Boolean;
     function EnqueueTrash(const Chart, Revision: string; out Error: string): Boolean;
+    procedure StartTrash;
     function Cancel(const Id: string): Boolean;
     function Snapshot: TJSONArray;
     function NeedsRefresh: Boolean;
     function LibraryMutationActive: Boolean;
     procedure CatalogRefreshed;
+    procedure CatalogRefreshFailed;
     function Available: Boolean;
     function TrashAvailable: Boolean;
   end;
@@ -49,6 +53,7 @@ begin
   InitCriticalSection(FLock);
   FWake := RTLEventCreate;
   FHelper := Helper;
+  FHelperAvailable := (FHelper <> '') and FileExists(FHelper);
   FDestination := Destination;
   FRoots := Copy(Roots);
   Start;
@@ -56,22 +61,27 @@ end;
 
 destructor TLocalSongJobs.Destroy;
 begin
-  Terminate;
-  RTLEventSetEvent(FWake);
+  RequestStop;
   WaitFor;
   RTLEventDestroy(FWake);
   DoneCriticalSection(FLock);
   inherited;
 end;
 
+procedure TLocalSongJobs.RequestStop;
+begin
+  Terminate;
+  RTLEventSetEvent(FWake);
+end;
+
 function TLocalSongJobs.Available: Boolean;
 begin
-  Result := (FDestination <> '') and (FHelper <> '') and FileExists(FHelper);
+  Result := (FDestination <> '') and FHelperAvailable;
 end;
 
 function TLocalSongJobs.TrashAvailable: Boolean;
 begin
-  Result := (Length(FRoots) <> 0) and (FHelper <> '') and FileExists(FHelper);
+  Result := (Length(FRoots) <> 0) and FHelperAvailable;
 end;
 
 function TLocalSongJobs.ReserveJob(const Name: string; out Error: string): Boolean;
@@ -98,6 +108,7 @@ begin
   FProgress := 0;
   FCancel := False;
   FLibraryMutation := False;
+  FJobStarted := False;
   Error := '';
   Result := True;
 end;
@@ -116,6 +127,7 @@ begin
     FTorrent := Torrent;
     FChart := '';
     FKind := 'download';
+    FJobStarted := True;
     Result := True;
     RTLEventSetEvent(FWake);
   finally
@@ -126,7 +138,7 @@ end;
 function TLocalSongJobs.EnqueueTrash(const Chart, Revision: string; out Error: string): Boolean;
 begin
   Result := False;
-  if (Length(FRoots) = 0) or (FHelper = '') then
+  if not TrashAvailable then
   begin
     Error := 'download_helper_unavailable';
     Exit;
@@ -140,6 +152,17 @@ begin
     FKind := 'trash';
     FLibraryMutation := True;
     Result := True;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+procedure TLocalSongJobs.StartTrash;
+begin
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
+  try
+    if Terminated or not FLibraryMutation or FJobStarted or (FChart = '') then Exit;
+    FJobStarted := True;
     RTLEventSetEvent(FWake);
   finally
     LeaveCriticalSection(FLock);
@@ -156,6 +179,12 @@ begin
     begin
       FCancel := True;
       FState := 'cancelling';
+      if not FJobStarted then
+      begin
+        FChart := '';
+        FState := 'cancelled';
+        FLibraryMutation := False;
+      end;
     end;
   finally
     LeaveCriticalSection(FLock);
@@ -211,6 +240,20 @@ begin
         FMessage := '';
       end;
     end;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+procedure TLocalSongJobs.CatalogRefreshFailed;
+begin
+  EnterCriticalSection(FLock);
+  try
+    if not FRefreshPending then Exit;
+    FRefreshPending := False;
+    FLibraryMutation := False;
+    FState := 'error';
+    FMessage := 'The file change succeeded, but the library refresh failed. Check the song folders and reload the library.';
   finally
     LeaveCriticalSection(FLock);
   end;

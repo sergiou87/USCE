@@ -70,7 +70,9 @@ type
     procedure FlushOwnerCommand;
     function NeedsLibraryRefresh: Boolean;
     procedure CatalogRefreshed;
+    procedure CatalogRefreshFailed;
     function MoveChartToTrash(const Chart, Revision: string; out Error: string): Boolean;
+    procedure StartTrash;
     function LibraryMutationActive: Boolean;
   end;
 
@@ -179,10 +181,20 @@ begin
   if Assigned(FJobs) then FJobs.CatalogRefreshed;
 end;
 
+procedure TLocalPlayerRoom.CatalogRefreshFailed;
+begin
+  if Assigned(FJobs) then FJobs.CatalogRefreshFailed;
+end;
+
 function TLocalPlayerRoom.MoveChartToTrash(const Chart, Revision: string; out Error: string): Boolean;
 begin
   Error := 'download_helper_unavailable';
   Result := Assigned(FJobs) and FJobs.EnqueueTrash(Chart, Revision, Error);
+end;
+
+procedure TLocalPlayerRoom.StartTrash;
+begin
+  if Assigned(FJobs) then FJobs.StartTrash;
 end;
 
 function TLocalPlayerRoom.LibraryMutationActive: Boolean;
@@ -303,6 +315,11 @@ begin
     end;
   finally
     CloseListeners;
+    if Assigned(FJobs) then
+    begin
+      FJobs.RequestStop;
+      FJobs.WaitFor;
+    end;
   end;
 end;
 

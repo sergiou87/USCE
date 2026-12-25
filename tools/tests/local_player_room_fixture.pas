@@ -58,6 +58,7 @@ begin
           (Command.DeleteRevision <> StringOfChar('a', 40)) then raise Exception.Create('Invalid delete command');
         if not Room.MoveChartToTrash(IncludeTrailingPathDelimiter(ParamStr(4)) + 'song.txt',
           Command.DeleteRevision, HelperError) then raise Exception.Create(HelperError);
+        Room.StartTrash;
         Room.FinishOwnerCommand(Command, '');
         Command := Default(TLocalOwnerCommand);
         WriteLn('accepted');
