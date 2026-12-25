@@ -286,6 +286,7 @@ type
       procedure Load();
       procedure Save();
       procedure SaveLocalRemote;
+      procedure SaveMusicVolume;
       procedure SaveRecordingAssignments;
       procedure SaveNames;
       function LoadPartyRandomOptions(const Options: TPartyModeOptions): TPartyOptionValues;
@@ -2488,6 +2489,18 @@ begin
   IniFile := TSafeIniFile.Create(FileName.ToNative, 'TIni.SaveLocalRemote');
   try
     IniFile.WriteBool('LocalRemote', 'Enabled', LocalRemoteEnabled);
+  finally
+    IniFile.Free;
+  end;
+end;
+
+procedure TIni.SaveMusicVolume;
+var
+  IniFile: TIniFile;
+begin
+  IniFile := TSafeIniFile.Create(FileName.ToNative, 'TIni.SaveMusicVolume');
+  try
+    IniFile.WriteInteger('Sound', 'AudioVolume', AudioVolume);
   finally
     IniFile.Free;
   end;

@@ -494,6 +494,7 @@ begin
     end;
     Exit;
   end;
+  LocalPlayerRoom.PublishVolume(Ini.AudioVolume);
   if not LocalOwnerPopupOpen and not LibraryLockdown.Active and
     (not ModalPopupOpen or (LocalPairingQR and Assigned(ScreenPopupInfo) and ScreenPopupInfo.Visible)) and
     not Assigned(Display.NextScreen) and
@@ -1122,6 +1123,14 @@ begin
   Reason := 'game_unavailable';
   try
     if LibraryLockdown.Active then Exit;
+    if Request.Volume >= 0 then
+    begin
+      if ModalPopupOpen or Assigned(Display.NextScreen) or (Display.CurrentScreen = @ScreenOptionsSound) then Exit;
+      SetAudioVolumePercent(Request.Volume);
+      Ini.SaveMusicVolume;
+      Reason := '';
+      Exit;
+    end;
     if Request.Command <> rccContinuousStart then
     begin
       if DispatchRemoteCommand(Request.Command, '', -1, -1) then Reason := '';

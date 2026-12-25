@@ -13,6 +13,7 @@ type
     Id, RequestId: Cardinal;
     Command: TRemoteControlCommand;
     CatalogKey: UTF8String;
+    Volume: Integer;
   end;
 
   TLocalPlayerRoom = class(TThread)
@@ -28,6 +29,7 @@ type
     FLibraryPath, FAddress, FPage, FScript, FStyles: string;
     FRoomCode, FError: string;
     FPlayingTitle, FPlayingArtist: UTF8String;
+    FVolume: Integer;
     FRequestedPort, FPort, FOwnerPort: Word;
     FOwnerCommand: TLocalOwnerCommand;
     FCommandId: Cardinal;
@@ -52,6 +54,7 @@ type
     procedure RequestStop;
     procedure PublishSongs(Songs: TJSONArray);
     procedure PublishPlaying(const Title, Artist: UTF8String);
+    procedure PublishVolume(Volume: Integer);
     procedure Status(out Port: Word; out RoomCode, Error: string);
     function PlayerLink: string;
     function BuildQR(const Text: string; out Modules: TBytes): Integer;
@@ -418,6 +421,16 @@ begin
   end;
 end;
 
+procedure TLocalPlayerRoom.PublishVolume(Volume: Integer);
+begin
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
+  try
+    FVolume := Volume;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
 procedure TLocalPlayerRoom.Reply(Response: Pointer; Status: Integer;
   const ContentType, Text: string);
 begin
@@ -468,7 +481,7 @@ var
   Id: Cardinal;
   Song: TLocalSongRequest;
   Command: TRemoteControlCommand;
-  Direction: Integer;
+  Direction, Volume: Integer;
 begin
   if FRevoking then
   begin
@@ -520,6 +533,11 @@ begin
     ReplyJSON(Response, 200, RoomSnapshot);
     Exit;
   end;
+  if Path = APIRoot + 'owner/settings' then
+  begin
+    ReplyJSON(Response, 200, TJSONObject.Create(['musicVolume', FVolume]));
+    Exit;
+  end;
   if Path = APIRoot + 'owner/command' then
   begin
     if (FCommandId <> 0) and (Args.Get('id', Int64(-1)) = FCommandId) then
@@ -562,6 +580,7 @@ begin
     Exit;
   end;
   Song := Default(TLocalSongRequest);
+  Volume := -1;
   if Path = APIRoot + 'owner/start' then
   begin
     if not FRequests.NextApproved(Song) or (FSongTitles.IndexOfName(Song.CatalogKey) < 0) then
@@ -586,6 +605,18 @@ begin
       Exit;
     end;
   end
+  else if Path = APIRoot + 'owner/musicVolume' then
+  begin
+    Value := Args.Find('volume');
+    if (Value = nil) or (Value.JSONType <> jtNumber) or (Value.AsFloat < 0) or
+      (Value.AsFloat > 100) or (Frac(Value.AsFloat) <> 0) then
+    begin
+      Fail(Response, 400, 'invalid_volume');
+      Exit;
+    end;
+    Volume := Value.AsInteger;
+    Command := rccUnknown;
+  end
   else
   begin
     Fail(Response, 404, 'not_found');
@@ -602,6 +633,7 @@ begin
   FOwnerCommand.RequestId := Song.Id;
   FOwnerCommand.CatalogKey := Song.CatalogKey;
   FOwnerCommand.Command := Command;
+  FOwnerCommand.Volume := Volume;
   FCommandDeadline := GetTickCount64 + 1000;
   FCommandState := 'queued';
   ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(FCommandId)]));

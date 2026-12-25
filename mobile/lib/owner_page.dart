@@ -177,6 +177,24 @@ class _OwnerPageState extends State<OwnerPage> {
     });
   }
 
+  Future<void> _changeVolume() async {
+    final api = _api;
+    if (api == null || _working) return;
+    try {
+      final current = await api.musicVolume();
+      if (!mounted || _api != api) return;
+      final selection = await showDialog<int>(
+        context: context,
+        builder: (_) => _VolumeDialog(current: current),
+      );
+      if (mounted && selection != null) {
+        await _mutate((api) => api.setMusicVolume(selection));
+      }
+    } on Exception catch (error) {
+      if (mounted) setState(() => _message = _describe(error));
+    }
+  }
+
   @override
   void dispose() {
     _refreshTimer?.cancel();
@@ -331,6 +349,10 @@ class _OwnerPageState extends State<OwnerPage> {
                           ),
                     child: const Text('Song downloads'),
                   ),
+                  OutlinedButton(
+                    onPressed: _working ? null : _changeVolume,
+                    child: const Text('Music volume'),
+                  ),
                   const SizedBox(height: 20),
                   Text(
                     'Requests',
@@ -416,6 +438,47 @@ class _PairingScanner extends StatefulWidget {
 
   @override
   State<_PairingScanner> createState() => _PairingScannerState();
+}
+
+class _VolumeDialog extends StatefulWidget {
+  const _VolumeDialog({required this.current});
+
+  final int current;
+
+  @override
+  State<_VolumeDialog> createState() => _VolumeDialogState();
+}
+
+class _VolumeDialogState extends State<_VolumeDialog> {
+  late int _value = widget.current;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Music volume'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('$_value%'),
+        Slider(
+          min: 0,
+          max: 100,
+          divisions: 100,
+          value: _value.toDouble(),
+          onChanged: (value) => setState(() => _value = value.round()),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _value),
+        child: const Text('Apply'),
+      ),
+    ],
+  );
 }
 
 class _PairingScannerState extends State<_PairingScanner> {

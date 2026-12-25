@@ -133,6 +133,12 @@ class OwnerApi {
   Future<void> cancelDownload(String id) async =>
       _post('cancelDownload', {'id': id});
 
+  Future<int> musicVolume() async =>
+      (await _post('settings'))['musicVolume'] as int;
+
+  Future<void> setMusicVolume(int volume) =>
+      _command('musicVolume', {'volume': volume});
+
   Future<void> start(int id) => _command('start', {'id': id});
 
   Future<void> control(String command) =>
