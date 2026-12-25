@@ -803,7 +803,7 @@ begin
 end;
 
 function DispatchRemoteCommand(Command: TRemoteControlCommand; const ArgsText: UTF8String;
-  ArgsIndex: integer; ArgsItemIndex: integer): boolean;
+  ArgsIndex: integer; ArgsItemIndex: integer; FromLocalOwner: Boolean = False): boolean;
 var
   PlaylistItemIndex: integer;
   Key: cardinal;
@@ -868,12 +868,13 @@ begin
   Key := 0;
 
   case Command of
-    rccContinuousStart: Exit(ScreenContinuousPlayback.StartRemoteQueue(ArgsText));
-    rccContinuousQueue: Exit(ScreenContinuousPlayback.ReplaceRemoteQueue(ArgsText));
-    rccContinuousConfirm: Exit(ScreenContinuousPlayback.ConfirmRemotePlayers(ArgsIndex));
+    rccContinuousStart: Exit(ScreenContinuousPlayback.StartRemoteQueue(ArgsText, FromLocalOwner));
+    rccContinuousQueue: Exit(not FromLocalOwner and ScreenContinuousPlayback.ReplaceRemoteQueue(ArgsText));
+    rccContinuousConfirm: Exit(not FromLocalOwner and ScreenContinuousPlayback.ConfirmRemotePlayers(ArgsIndex));
     rccContinuousStop, rccContinuousSkip, rccContinuousPrevious:
       begin
-        Result := ScreenContinuousPlayback.IsRemoteSession;
+        if FromLocalOwner then Result := ScreenContinuousPlayback.IsLocalOwnerSession
+        else Result := ScreenContinuousPlayback.IsRemoteSession;
         if Result then
           if Command = rccContinuousStop then ScreenContinuousPlayback.Stop
           else if Command = rccContinuousPrevious then ScreenContinuousPlayback.HandlePlaybackKey(SDLK_LEFT, true)
@@ -1208,7 +1209,7 @@ begin
     end;
     if Request.Command <> rccContinuousStart then
     begin
-      if DispatchRemoteCommand(Request.Command, '', -1, -1) then Reason := '';
+      if DispatchRemoteCommand(Request.Command, '', -1, -1, True) then Reason := '';
       Exit;
     end;
     Reason := 'song_unavailable';
@@ -1219,7 +1220,7 @@ begin
         Reason := 'game_unavailable';
         if DispatchRemoteCommand(rccContinuousStart,
           '{"songIds":[' + IntToStr(I) + '],"playerSetupSeconds":-1,"resultSeconds":-1,"highScoreSeconds":-1}',
-          -1, -1) then Reason := '';
+          -1, -1, True) then Reason := '';
         Exit;
       end;
   finally

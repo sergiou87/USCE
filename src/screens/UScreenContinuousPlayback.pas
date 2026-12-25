@@ -13,6 +13,7 @@ type
     SingingSlide, ActiveProfile: integer;
     ResultsOnly: boolean;
     RemoteOwned: boolean;
+    LocalOwner: boolean;
     HandoffId: integer;
     RepeatSelection, ResultTime, HighScoreTime, PlayerTime: integer;
     PreparingPlayers: boolean;
@@ -35,10 +36,11 @@ type
     function WaitingForPlayers: boolean;
     procedure PlayersReady;
     procedure BeginSession;
-    function StartRemoteQueue(const SongIds: UTF8String): boolean;
+    function StartRemoteQueue(const SongIds: UTF8String; FromLocalOwner: Boolean = False): boolean;
     function ReplaceRemoteQueue(const SongIds: UTF8String): boolean;
     function ConfirmRemotePlayers(ExpectedHandoff: integer): boolean;
     function IsRemoteSession: boolean;
+    function IsLocalOwnerSession: boolean;
     function BeginNormalResults: boolean;
     constructor Create; override;
     destructor Destroy; override;
@@ -230,6 +232,7 @@ procedure TScreenContinuousPlayback.BeginSession;
 var Selection: TPlaybackSongs; I, SongIndex: integer; Ordered: boolean;
 begin
   RemoteOwned := false;
+  LocalOwner := false;
   ResultsOnly := false;
   SyncProfile;
   Ordered := (CatSongs.CatNumShow = -3) and (PlaylistMan.CurPlaylist >= 0) and
@@ -286,7 +289,10 @@ end;
 function TScreenContinuousPlayback.IsRemoteSession: boolean;
 begin Result := RemoteOwned and Session.Active; end;
 
-function TScreenContinuousPlayback.StartRemoteQueue(const SongIds: UTF8String): boolean;
+function TScreenContinuousPlayback.IsLocalOwnerSession: boolean;
+begin Result := LocalOwner and Session.Active; end;
+
+function TScreenContinuousPlayback.StartRemoteQueue(const SongIds: UTF8String; FromLocalOwner: Boolean): boolean;
 var Selection: TPlaybackSongs; Options: TJSONData; Obj: TJSONObject;
   Ids: TJSONArray; I: integer; IdText: UTF8String;
 begin
@@ -318,7 +324,9 @@ begin
   ScreenSong.StopMusicPreview;
   SoundLib.PauseBgMusic;
   ScreenSong.Mode := smNormal;
-  ResultsOnly := false; RemoteOwned := true;
+  ResultsOnly := false;
+  LocalOwner := FromLocalOwner;
+  RemoteOwned := not FromLocalOwner;
   Session.PlayerSeconds := DisplaySeconds[Ini.PlaybackProfiles[1].PlayerTime];
   Session.ResultSeconds := DisplaySeconds[Ini.PlaybackProfiles[1].ResultTime];
   Session.HighScoreSeconds := DisplaySeconds[Ini.PlaybackProfiles[1].HighScoreTime];
@@ -333,7 +341,7 @@ begin
     SingingDisplay := EnsureRange(Obj.Get('singingDisplay', SingingDisplay), 0, 4);
   end;
   Session.Start(Selection, Selection[0], true, false, PlayersPlay > 0);
-  RemoteBridgeIPC.SendJsonMessage('{"type":"continuous.state","active":true}');
+  if RemoteOwned then RemoteBridgeIPC.SendJsonMessage('{"type":"continuous.state","active":true}');
   Advance;
   Result := true;
   finally Options.Free; end;
@@ -388,7 +396,7 @@ begin
     Skipped := Session.Skipped;
     // Party reports its empty queue on the phone and can receive new votes.
     // A modal completion dialog would obstruct the next remote session.
-    if RemoteOwned then begin Stop('exhausted'); Exit; end;
+    if RemoteOwned or LocalOwner then begin Stop('exhausted'); Exit; end;
     Stop('exhausted');
     Message := Language.Translate('CONTINUOUS_FINISHED');
     if Skipped > 0 then Message := Message + ' ' +
@@ -459,9 +467,10 @@ begin
   if RemoteOwned then
   begin
     RemoteBridgeIPC.SendJsonMessage('{"type":"continuous.state","active":false,"reason":"' + RemoteJsonEscape(Reason) + '"}');
-    RemoteOwned := false;
-    LoadProfile;
   end;
+  if RemoteOwned or LocalOwner then LoadProfile;
+  RemoteOwned := false;
+  LocalOwner := false;
   PreviousRequested := false;
   if PlayersPlay > 0 then AudioInput.CaptureStop;
   AudioPlayback.SetSyncSource(nil);
