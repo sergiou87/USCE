@@ -119,3 +119,26 @@ the commits:
 3. Add owner navigation and settings.
 4. Add song management and package the download helper.
 5. Add the appliance profile when desktop support is ready.
+
+## Implementation and verification
+
+- Implemented: desktop Local Remote, separate player and owner pairing QR codes,
+  the browser request/voting room, Flutter owner controls and music volume,
+  discoverable owner reconnect, torrent jobs, recoverable trash, desktop helper
+  packaging hooks, and the fullscreen `--karaoke-box` profile.
+- Verified: the built Apple Silicon game serves the browser UI and accepts
+  requests for a scanned song. The separate loopback fixtures exercise the
+  actual Dart API adapter, certificate pinning, owner confirmation, playback
+  command delivery, cancel, trash, and catalog refresh. Native transport and
+  Pascal API tests also run in an ARM64 Ubuntu container. A generated torrent
+  transferred from a loopback peer on macOS, and the standalone Apple Silicon
+  helper ran its packaged libtorrent self-check. The iOS simulator app builds.
+- Physical validation remains: scan the codes from real phones and sing through
+  a complete session using the shipped Windows, macOS, and Linux packages;
+  verify firewall and local-network prompts, playback during a download, and
+  direct-display startup on the appliance hardware. The current packaged
+  torrent helper requires macOS 15 or later; the game and remote playback controls
+  keep their existing macOS requirements.
+- As requested for the desktop-first scope, first-boot Wi-Fi provisioning is
+  deferred. The appliance profile works on a network already configured by the
+  operating system.
