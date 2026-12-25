@@ -24,13 +24,18 @@ def main():
                                   ('Boost (libtorrent wheel)', 'boost-LICENSE.txt')]]
     for package in ('pyinstaller', 'altgraph', 'pyinstaller-hooks-contrib', 'packaging'):
         distribution = metadata.distribution(package)
-        licenses = [path for path in distribution.files or []
+        licenses = [distribution.locate_file(path) for path in distribution.files or []
                     if path.name.lower().startswith(('license', 'copying'))]
+        if not licenses:
+            # Some distro installations omit RECORD but retain dist-info licenses.
+            info = distribution.locate_file(f'{package.replace("-", "_")}-{distribution.version}.dist-info')
+            licenses = [path for path in info.rglob('*') if path.is_file()
+                        and path.name.lower().startswith(('license', 'copying'))]
         if not licenses:
             raise RuntimeError(f'Missing {package} license notices')
         for path in licenses:
             notices.append(f'--- {package} {distribution.version}: {path.name} ---\n'
-                           + distribution.locate_file(path).read_text(encoding='utf-8', errors='replace'))
+                           + path.read_text(encoding='utf-8', errors='replace'))
     with tempfile.TemporaryDirectory(prefix='usce-song-helper-') as temp:
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onefile',
                         '--name', 'usce-song-helper', '--distpath', str(output),
