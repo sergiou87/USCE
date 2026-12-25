@@ -522,12 +522,14 @@ begin
         Catalog.Add(TJSONObject.Create(['catalogKey', string(RemoteCatalogKey(Song)),
           'title', string(Song.Title), 'artist', string(Song.Artist), 'revision', Song.ChartRevision]));
       end;
-      LocalPlayerRoom.PublishSongs(Catalog);
-      LocalRoomLibraryRevision := Songs.LibraryRevision;
-      if LocalRoomRefreshRequested then
+      if LocalPlayerRoom.PublishSongs(Catalog) then
       begin
-        LocalPlayerRoom.CatalogRefreshed;
-        LocalRoomRefreshRequested := False;
+        LocalRoomLibraryRevision := Songs.LibraryRevision;
+        if LocalRoomRefreshRequested then
+        begin
+          LocalPlayerRoom.CatalogRefreshed;
+          LocalRoomRefreshRequested := False;
+        end;
       end;
     finally
       Catalog.Free;
@@ -546,9 +548,9 @@ begin
     PlayingTitle := CurrentSong.Title;
     PlayingArtist := CurrentSong.Artist;
   end;
-  if (PlayingTitle <> LocalRoomPlayingTitle) or (PlayingArtist <> LocalRoomPlayingArtist) then
+  if ((PlayingTitle <> LocalRoomPlayingTitle) or (PlayingArtist <> LocalRoomPlayingArtist)) and
+    LocalPlayerRoom.PublishPlaying(PlayingTitle, PlayingArtist) then
   begin
-    LocalPlayerRoom.PublishPlaying(PlayingTitle, PlayingArtist);
     LocalRoomPlayingTitle := PlayingTitle;
     LocalRoomPlayingArtist := PlayingArtist;
   end;

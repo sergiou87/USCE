@@ -53,8 +53,8 @@ type
       const HelperPath: string = ''; const SongFolder: string = ''; const SongRoots: TStringArray = nil);
     destructor Destroy; override;
     procedure RequestStop;
-    procedure PublishSongs(Songs: TJSONArray);
-    procedure PublishPlaying(const Title, Artist: UTF8String);
+    function PublishSongs(Songs: TJSONArray): Boolean;
+    function PublishPlaying(const Title, Artist: UTF8String): Boolean;
     procedure PublishVolume(Volume: Integer);
     procedure Status(out Port: Word; out RoomCode, Error: string);
     function PlayerLink: string;
@@ -306,7 +306,7 @@ end;
 function TLocalPlayerRoom.PlayerLink: string;
 begin
   Result := '';
-  EnterCriticalSection(FLock);
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
   try
     if FPort <> 0 then
       Result := 'http://' + FAddress + ':' + IntToStr(FPort) + '/#room=' + FRoomCode;
@@ -344,7 +344,8 @@ end;
 
 function TLocalPlayerRoom.TakeOwnerPairingPrompt: Boolean;
 begin
-  EnterCriticalSection(FLock);
+  Result := False;
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
   try
     Result := (FOwnerPort <> 0) and FOwner.TakePrompt;
   finally
@@ -379,7 +380,7 @@ end;
 function TLocalPlayerRoom.TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
 begin
   Result := False;
-  EnterCriticalSection(FLock);
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
   try
     if FCommandState <> 'queued' then Exit;
     if GetTickCount64 >= FCommandDeadline then
@@ -431,44 +432,61 @@ begin
   SetLength(Modules, Result * Result);
 end;
 
-procedure TLocalPlayerRoom.PublishSongs(Songs: TJSONArray);
+function TLocalPlayerRoom.PublishSongs(Songs: TJSONArray): Boolean;
 var
   Song: TJSONObject;
   PublicSongs: TJSONArray;
+  OwnerSnapshot, GuestSnapshot: TRemoteSongSnapshot;
+  Titles: TStringList;
   I: Integer;
 begin
+  Result := False;
   PublicSongs := TJSONArray.Create;
+  OwnerSnapshot := TRemoteSongSnapshot.Create;
+  GuestSnapshot := TRemoteSongSnapshot.Create;
+  Titles := TStringList.Create;
   try
+    Titles.CaseSensitive := True;
     for I := 0 to Songs.Count - 1 do
     begin
       Song := Songs.Objects[I];
       PublicSongs.Add(TJSONObject.Create(['catalogKey', Song.Get('catalogKey', ''),
         'title', Song.Get('title', ''), 'artist', Song.Get('artist', '')]));
+      Titles.Add(Song.Get('catalogKey', '') + '=' + Song.Get('title', ''));
     end;
-    EnterCriticalSection(FLock);
+    OwnerSnapshot.Replace(Songs);
+    GuestSnapshot.Replace(PublicSongs);
+    if TryEnterCriticalSection(FLock) = 0 then Exit;
     try
-      FSongs.Replace(Songs);
-      FPublicSongs.Replace(PublicSongs);
-      FSongTitles.Clear;
-      for I := 0 to Songs.Count - 1 do
-      begin
-        Song := Songs.Objects[I];
-        FSongTitles.Add(Song.Get('catalogKey', '') + '=' + Song.Get('title', ''));
-      end;
+      FSongs.Free;
+      FSongs := OwnerSnapshot;
+      OwnerSnapshot := nil;
+      FPublicSongs.Free;
+      FPublicSongs := GuestSnapshot;
+      GuestSnapshot := nil;
+      FSongTitles.Free;
+      FSongTitles := Titles;
+      Titles := nil;
+      Result := True;
     finally
       LeaveCriticalSection(FLock);
     end;
   finally
+    Titles.Free;
+    OwnerSnapshot.Free;
+    GuestSnapshot.Free;
     PublicSongs.Free;
   end;
 end;
 
-procedure TLocalPlayerRoom.PublishPlaying(const Title, Artist: UTF8String);
+function TLocalPlayerRoom.PublishPlaying(const Title, Artist: UTF8String): Boolean;
 begin
-  EnterCriticalSection(FLock);
+  Result := False;
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
   try
     FPlayingTitle := Title;
     FPlayingArtist := Artist;
+    Result := True;
   finally
     LeaveCriticalSection(FLock);
   end;

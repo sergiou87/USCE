@@ -220,12 +220,9 @@ end;
 
 function TLocalOwnerAccess.Revoke: Boolean;
 begin
+  FOwnerHash := '';
+  ClearPairing;
   Result := Save('');
-  if Result then
-  begin
-    FOwnerHash := '';
-    ClearPairing;
-  end;
 end;
 
 end.
