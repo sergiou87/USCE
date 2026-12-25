@@ -132,7 +132,8 @@ the commits:
   command delivery, cancel, trash, and catalog refresh. Native transport and
   Pascal API tests also run in an ARM64 Ubuntu container. A generated torrent
   transferred from a loopback peer on macOS, and the standalone Apple Silicon
-  helper ran its packaged libtorrent self-check. The iOS simulator app builds.
+  helper ran its packaged libtorrent self-check. The iOS simulator app and
+  Android debug APK both build.
 - Physical validation remains: scan the codes from real phones and sing through
   a complete session using the shipped Windows, macOS, and Linux packages;
   verify firewall and local-network prompts, playback during a download, and
