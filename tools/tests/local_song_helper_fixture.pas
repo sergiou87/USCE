@@ -9,6 +9,14 @@ var
   Upload: TStringList;
   Deadline: QWord;
 begin
+  if ParamStr(1) = '--trash' then
+  begin
+    if (ParamStr(3) <> '--revision') or (ParamStr(4) <> StringOfChar('a', 64)) or
+      (ParamStr(5) <> '--root') or not DirectoryExists(ParamStr(6)) or
+      (ParamStr(7) <> '--cancel') then Halt(1);
+    WriteLn('{"state":"done","progress":100}');
+    Halt(0);
+  end;
   if (ParamCount <> 6) or (ParamStr(1) <> '--folder') or not DirectoryExists(ParamStr(2)) or
     (ParamStr(3) <> '--torrent') or (ParamStr(5) <> '--cancel') then Halt(1);
   Upload := TStringList.Create;

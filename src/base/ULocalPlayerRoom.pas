@@ -14,6 +14,7 @@ type
     Command: TRemoteControlCommand;
     CatalogKey: UTF8String;
     Volume: Integer;
+    DeleteRevision: string;
   end;
 
   TLocalPlayerRoom = class(TThread)
@@ -23,7 +24,7 @@ type
     FHTTP: TLocalHTTP;
     FOwner: TLocalOwnerAccess;
     FJobs: TLocalSongJobs;
-    FSongs: TRemoteSongSnapshot;
+    FSongs, FPublicSongs: TRemoteSongSnapshot;
     FSongTitles, FPlayerTokens: TStringList;
     FRequests: TLocalSongRequests;
     FLibraryPath, FAddress, FPage, FScript, FStyles: string;
@@ -49,7 +50,7 @@ type
   public
     constructor Create(const LibraryPath, Address: string; Port: Word;
       const Page, Script, Styles: string; const OwnerStatePath: string = '';
-      const HelperPath: string = ''; const SongFolder: string = '');
+      const HelperPath: string = ''; const SongFolder: string = ''; const SongRoots: TStringArray = nil);
     destructor Destroy; override;
     procedure RequestStop;
     procedure PublishSongs(Songs: TJSONArray);
@@ -66,6 +67,8 @@ type
     procedure FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
     function NeedsLibraryRefresh: Boolean;
     procedure CatalogRefreshed;
+    function MoveChartToTrash(const Chart, Revision: string; out Error: string): Boolean;
+    function LibraryMutationActive: Boolean;
   end;
 
 implementation
@@ -120,15 +123,16 @@ begin
 end;
 
 constructor TLocalPlayerRoom.Create(const LibraryPath, Address: string; Port: Word;
-  const Page, Script, Styles, OwnerStatePath, HelperPath, SongFolder: string);
+  const Page, Script, Styles, OwnerStatePath, HelperPath, SongFolder: string; const SongRoots: TStringArray);
 begin
   inherited Create(True);
   InitCriticalSection(FLock);
   FStopEvent := RTLEventCreate;
   FHTTP := TLocalHTTP.Create;
   if OwnerStatePath <> '' then FOwner := TLocalOwnerAccess.Create(FHTTP, OwnerStatePath);
-  if HelperPath <> '' then FJobs := TLocalSongJobs.Create(HelperPath, SongFolder);
+  if HelperPath <> '' then FJobs := TLocalSongJobs.Create(HelperPath, SongFolder, SongRoots);
   FSongs := TRemoteSongSnapshot.Create;
+  FPublicSongs := TRemoteSongSnapshot.Create;
   FSongTitles := TStringList.Create;
   FSongTitles.CaseSensitive := True;
   FSongTitles.Sorted := True;
@@ -154,6 +158,7 @@ begin
   FPlayerTokens.Free;
   FSongTitles.Free;
   FSongs.Free;
+  FPublicSongs.Free;
   FOwner.Free;
   FHTTP.Free;
   RTLEventDestroy(FStopEvent);
@@ -169,6 +174,17 @@ end;
 procedure TLocalPlayerRoom.CatalogRefreshed;
 begin
   if Assigned(FJobs) then FJobs.CatalogRefreshed;
+end;
+
+function TLocalPlayerRoom.MoveChartToTrash(const Chart, Revision: string; out Error: string): Boolean;
+begin
+  Error := 'download_helper_unavailable';
+  Result := Assigned(FJobs) and FJobs.EnqueueTrash(Chart, Revision, Error);
+end;
+
+function TLocalPlayerRoom.LibraryMutationActive: Boolean;
+begin
+  Result := Assigned(FJobs) and FJobs.LibraryMutationActive;
 end;
 
 procedure TLocalPlayerRoom.RequestStop;
@@ -394,19 +410,32 @@ end;
 procedure TLocalPlayerRoom.PublishSongs(Songs: TJSONArray);
 var
   Song: TJSONObject;
+  PublicSongs: TJSONArray;
   I: Integer;
 begin
-  EnterCriticalSection(FLock);
+  PublicSongs := TJSONArray.Create;
   try
-    FSongs.Replace(Songs);
-    FSongTitles.Clear;
     for I := 0 to Songs.Count - 1 do
     begin
       Song := Songs.Objects[I];
-      FSongTitles.Add(Song.Get('catalogKey', '') + '=' + Song.Get('title', ''));
+      PublicSongs.Add(TJSONObject.Create(['catalogKey', Song.Get('catalogKey', ''),
+        'title', Song.Get('title', ''), 'artist', Song.Get('artist', '')]));
+    end;
+    EnterCriticalSection(FLock);
+    try
+      FSongs.Replace(Songs);
+      FPublicSongs.Replace(PublicSongs);
+      FSongTitles.Clear;
+      for I := 0 to Songs.Count - 1 do
+      begin
+        Song := Songs.Objects[I];
+        FSongTitles.Add(Song.Get('catalogKey', '') + '=' + Song.Get('title', ''));
+      end;
+    finally
+      LeaveCriticalSection(FLock);
     end;
   finally
-    LeaveCriticalSection(FLock);
+    PublicSongs.Free;
   end;
 end;
 
@@ -477,6 +506,7 @@ end;
 procedure TLocalPlayerRoom.RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
 var
   Token, Reason: string;
+  ChartRevision: string;
   Value: TJSONData;
   Id: Cardinal;
   Song: TLocalSongRequest;
@@ -538,6 +568,11 @@ begin
     ReplyJSON(Response, 200, TJSONObject.Create(['musicVolume', FVolume]));
     Exit;
   end;
+  if Path = APIRoot + 'owner/library' then
+  begin
+    ReplyJSON(Response, 200, FSongs.Query(Args, Trim(Args.Get('query', ''))));
+    Exit;
+  end;
   if Path = APIRoot + 'owner/command' then
   begin
     if (FCommandId <> 0) and (Args.Get('id', Int64(-1)) = FCommandId) then
@@ -581,6 +616,7 @@ begin
   end;
   Song := Default(TLocalSongRequest);
   Volume := -1;
+  ChartRevision := '';
   if Path = APIRoot + 'owner/start' then
   begin
     if not FRequests.NextApproved(Song) or (FSongTitles.IndexOfName(Song.CatalogKey) < 0) then
@@ -617,6 +653,22 @@ begin
     Volume := Value.AsInteger;
     Command := rccUnknown;
   end
+  else if Path = APIRoot + 'owner/trash' then
+  begin
+    if not Assigned(FJobs) or not FJobs.TrashAvailable then
+    begin
+      Fail(Response, 503, 'download_helper_unavailable');
+      Exit;
+    end;
+    Song.CatalogKey := Args.Get('catalogKey', '');
+    ChartRevision := Args.Get('revision', '');
+    if (Length(ChartRevision) <> 64) or (FSongTitles.IndexOfName(Song.CatalogKey) < 0) then
+    begin
+      Fail(Response, 404, 'song_unavailable');
+      Exit;
+    end;
+    Command := rccUnknown;
+  end
   else
   begin
     Fail(Response, 404, 'not_found');
@@ -634,6 +686,7 @@ begin
   FOwnerCommand.CatalogKey := Song.CatalogKey;
   FOwnerCommand.Command := Command;
   FOwnerCommand.Volume := Volume;
+  FOwnerCommand.DeleteRevision := ChartRevision;
   FCommandDeadline := GetTickCount64 + 1000;
   FCommandState := 'queued';
   ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(FCommandId)]));
@@ -769,7 +822,7 @@ begin
       end;
 
       if Path = APIRoot + 'catalog' then
-        ReplyJSON(Response, 200, FSongs.Query(Args, Trim(Args.Get('query', ''))))
+        ReplyJSON(Response, 200, FPublicSongs.Query(Args, Trim(Args.Get('query', ''))))
       else if Path = APIRoot + 'room' then
         ReplyJSON(Response, 200, RoomSnapshot(Token))
       else if Path = APIRoot + 'request' then

@@ -150,6 +150,7 @@ type
     Path:         IPath; // kust path component of file (only set if file was found)
     Folder:       UTF8String; // for sorting by folder (only set if file was found)
     FileName:     IPath; // just name component of file (only set if file was found)
+    ChartRevision: string;
 
     FormatVersion: TVersion;
 
@@ -269,6 +270,7 @@ implementation
 
 uses
   UAge,
+  fpsha256,
   StrUtils,
   UText,
   UIni,
@@ -2217,6 +2219,7 @@ procedure TSong.ClearWithEncoding(DefaultEncoding: UTextEncoding.TEncoding);
 begin
   FMD5 := '';
   FMD5Cached := false;
+  ChartRevision := '';
 
   //Main Information
   Title  := '';
@@ -2267,6 +2270,31 @@ begin
   Relative := false;
 end;
 
+function ChartRevisionOf(Stream: TTextFileStream): string;
+var
+  Hash: TSHA256;
+  Buffer: array[0..8191] of Byte;
+  Count: LongInt;
+  SavedPosition: Int64;
+begin
+  Result := '';
+  if Stream.Size > 8 * 1024 * 1024 then Exit;
+  SavedPosition := Stream.Position;
+  try
+    Stream.Position := 0;
+    Hash.Init;
+    repeat
+      Count := Stream.Read(Buffer, SizeOf(Buffer));
+      if Count > 0 then Hash.Update(@Buffer[0], Count);
+    until Count <= 0;
+    Hash.Final;
+    Hash.OutputHexa(Result);
+    Result := LowerCase(Result);
+  finally
+    Stream.Position := SavedPosition;
+  end;
+end;
+
 function TSong.ReadRefreshHeader(Stream: TTextFileStream; DefaultEncoding: UTextEncoding.TEncoding;
   const AgeCountry: UTF8String): boolean;
 begin
@@ -2274,6 +2302,7 @@ begin
   FileLineNo := 0;
   ClearWithEncoding(DefaultEncoding);
   Result := ReadTXTHeader(Stream, false, DefaultEncoding, AgeCountry);
+  if Result then ChartRevision := ChartRevisionOf(Stream);
 end;
 
 function TSong.Analyse(const ReadCustomTags: Boolean; DuetChange: boolean; OutOfBoundsToFreestyle: boolean; AudioLength: real; ForceLoadNotes: boolean): boolean;
@@ -2304,6 +2333,7 @@ begin
 
     //Read Header
     Result := Self.ReadTxTHeader(SongFile, ReadCustomTags, Ini.DefaultEncoding, Ini.AgeCountry);
+    if Result then ChartRevision := ChartRevisionOf(SongFile);
 
     if Result and ForceLoadNotes then
     begin

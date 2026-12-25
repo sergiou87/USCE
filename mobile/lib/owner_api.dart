@@ -88,7 +88,7 @@ class OwnerApi {
         .join()
         .timeout(_timeout);
     final body = jsonDecode(text) as Map<String, dynamic>;
-    if (response.statusCode >= 300) {
+    if (response.statusCode >= 300 || body['error'] != null) {
       throw OwnerApiException(body['error'] as String? ?? 'request_failed');
     }
     return body;
@@ -139,6 +139,30 @@ class OwnerApi {
   Future<void> setMusicVolume(int volume) =>
       _command('musicVolume', {'volume': volume});
 
+  Future<({String snapshotId, int total, List<OwnerSong> songs})> library({
+    required String query,
+    required int offset,
+    required String snapshotId,
+  }) async {
+    final data = await _post('library', {
+      'query': query,
+      'offset': offset,
+      'snapshotId': snapshotId,
+    });
+    return (
+      snapshotId: data['snapshotId'] as String,
+      total: data['total'] as int,
+      songs: (data['songs'] as List<dynamic>)
+          .map((song) => OwnerSong.fromJson(song as Map<String, dynamic>))
+          .toList(growable: false),
+    );
+  }
+
+  Future<void> trash(OwnerSong song) => _command('trash', {
+    'catalogKey': song.catalogKey,
+    'revision': song.revision,
+  });
+
   Future<void> start(int id) => _command('start', {'id': id});
 
   Future<void> control(String command) =>
@@ -183,4 +207,20 @@ class OwnerRequest {
   final int votes;
   final bool approved;
   final bool available;
+}
+
+class OwnerSong {
+  const OwnerSong(this.catalogKey, this.title, this.artist, this.revision);
+
+  factory OwnerSong.fromJson(Map<String, dynamic> json) => OwnerSong(
+    json['catalogKey'] as String,
+    json['title'] as String,
+    json['artist'] as String,
+    json['revision'] as String? ?? '',
+  );
+
+  final String catalogKey;
+  final String title;
+  final String artist;
+  final String revision;
 }

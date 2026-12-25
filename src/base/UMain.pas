@@ -320,6 +320,8 @@ var
   Assets, LibraryPath, Address, HelperPath, SongFolder: string;
   IPAddress: in_addr;
   Page, Script, Styles: RawByteString;
+  SongRoots: TStringArray;
+  I: Integer;
 
   function ReadAsset(const Name: string): RawByteString;
   var
@@ -360,6 +362,9 @@ begin
   begin
     if Params.SongPath.IsSet then SongFolder := Params.SongPath.GetAbsolutePath.ToNative
     else SongFolder := Platform.GetGameUserPath.Append('songs').GetAbsolutePath.ToNative;
+    SetLength(SongRoots, SongPaths.Count);
+    for I := 0 to SongPaths.Count - 1 do
+      SongRoots[I] := (SongPaths[I] as IPath).GetAbsolutePath.ToNative;
   end;
   Assets := IncludeTrailingPathDelimiter(ResourcesPath.Append('local-remote').ToNative);
   try
@@ -371,7 +376,7 @@ begin
     LocalRoomRefreshRequested := False;
     LocalRoomRefreshAfter := 0;
     LocalPlayerRoom := TLocalPlayerRoom.Create(LibraryPath, Address, 8765, Page, Script, Styles,
-      IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json', HelperPath, SongFolder);
+      IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json', HelperPath, SongFolder, SongRoots);
   except
     on E: Exception do Log.LogError(E.Message, 'Local Remote');
   end;
@@ -515,7 +520,7 @@ begin
       begin
         Song := TSong(Songs.SongList[I]);
         Catalog.Add(TJSONObject.Create(['catalogKey', string(RemoteCatalogKey(Song)),
-          'title', string(Song.Title), 'artist', string(Song.Artist)]));
+          'title', string(Song.Title), 'artist', string(Song.Artist), 'revision', Song.ChartRevision]));
       end;
       LocalPlayerRoom.PublishSongs(Catalog);
       LocalRoomLibraryRevision := Songs.LibraryRevision;
@@ -804,6 +809,7 @@ var
   end;
 begin
   if Assigned(Display.NextScreen) then Exit(false);
+  if Assigned(LocalPlayerRoom) and LocalPlayerRoom.LibraryMutationActive then Exit(false);
   if LocalOwnerPopupOpen and Assigned(ScreenPopupCheck) and ScreenPopupCheck.Visible then Exit(false);
   if ModalPopupOpen then
   begin
@@ -1117,12 +1123,29 @@ var
   Request: TLocalOwnerCommand;
   I: Integer;
   Reason: string;
+  Song: TSong;
 begin
   if not Assigned(LocalPlayerRoom) or LocalRoomStopping or
     not LocalPlayerRoom.TakeOwnerCommand(Request) then Exit;
   Reason := 'game_unavailable';
   try
     if LibraryLockdown.Active then Exit;
+    if Request.DeleteRevision <> '' then
+    begin
+      if (Display.CurrentScreen <> @ScreenMain) or Assigned(Display.NextScreen) or ModalPopupOpen or
+        Songs.Processing or ScreenContinuousPlayback.IsRemoteSession then Exit;
+      Reason := 'song_unavailable';
+      for I := 0 to Songs.SongList.Count - 1 do
+      begin
+        Song := TSong(Songs.SongList[I]);
+        if RemoteCatalogKey(Song) <> Request.CatalogKey then Continue;
+        if Request.DeleteRevision <> Song.ChartRevision then Reason := 'song_changed'
+        else LocalPlayerRoom.MoveChartToTrash(Song.Path.Append(Song.FileName).GetAbsolutePath.ToNative,
+          Request.DeleteRevision, Reason);
+        Exit;
+      end;
+      Exit;
+    end;
     if Request.Volume >= 0 then
     begin
       if ModalPopupOpen or Assigned(Display.NextScreen) or (Display.CurrentScreen = @ScreenOptionsSound) then Exit;
@@ -1549,6 +1572,11 @@ begin
   SuppressKey := false;
   while (SDL_PollEvent(@Event) <> 0) do
   begin
+    case Event.type_ of
+      SDL_KEYDOWN, SDL_TEXTINPUT, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEMOTION, SDL_MOUSEWHEEL,
+      SDL_JOYBUTTONDOWN, SDL_JOYBUTTONUP, SDL_JOYAXISMOTION, SDL_JOYHATMOTION:
+        if Assigned(LocalPlayerRoom) and LocalPlayerRoom.LibraryMutationActive then Continue;
+    end;
     case Event.type_ of
 {$IFDEF UseSDLInput}
       SDL_AUDIODEVICEADDED:

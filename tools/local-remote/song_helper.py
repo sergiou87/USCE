@@ -14,6 +14,8 @@ import tempfile
 from time import monotonic, sleep
 import unicodedata
 
+from song_trash import move_to_trash
+
 TORRENT_LIMIT = 2 * 1024 * 1024
 AUDIO = {'.mp3', '.ogg', '.wav', '.flac', '.m4a', '.aac', '.opus'}
 MEDIA = AUDIO | {'.txt', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.mp4', '.avi',
@@ -184,15 +186,34 @@ def handle_download(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--folder', type=Path, required=True)
-    parser.add_argument('--torrent', type=Path, required=True)
+    parser.add_argument('--folder', type=Path)
+    parser.add_argument('--torrent', type=Path)
+    parser.add_argument('--trash', type=Path)
+    parser.add_argument('--revision')
+    parser.add_argument('--root', action='append', type=Path, default=[])
     parser.add_argument('--cancel', type=Path, required=True)
     args = parser.parse_args()
     try:
-        handle_download(args)
+        if args.trash and args.revision and args.root:
+            def stop():
+                if args.cancel.exists():
+                    raise JobCancelled
+
+            # TXT headers are the supported USCE chart format. Never treat a
+            # media reference as permission to move a second chart.
+            move_to_trash(args.trash, args.revision, args.root, MEDIA - {'.txt'},
+                          private_directory, rename_exclusive, stop)
+            report('done', 100, name=args.trash.stem)
+        elif args.folder and args.torrent:
+            handle_download(args)
+        else:
+            raise JobFailed('The song helper received an incomplete job.')
     except JobCancelled:
         report('cancelled')
     except JobFailed as error:
+        report('error', message=str(error))
+        return 1
+    except ValueError as error:
         report('error', message=str(error))
         return 1
     except (OSError, RuntimeError):

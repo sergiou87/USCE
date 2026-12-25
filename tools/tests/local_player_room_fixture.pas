@@ -14,13 +14,15 @@ var
   Code, Error, Line: string;
   Deadline: QWord;
   Command: TLocalOwnerCommand;
+  HelperError: string;
 begin
   Room := TLocalPlayerRoom.Create(ParamStr(1), '127.0.0.1', 0, 'room HTML', 'room JS', 'room CSS',
-    ParamStr(2), ParamStr(3), ParamStr(4));
+    ParamStr(2), ParamStr(3), ParamStr(4), [ParamStr(4)]);
   try
     Songs := TJSONArray.Create;
     try
-      Songs.Add(TJSONObject.Create(['catalogKey', 'first', 'title', 'First title', 'artist', 'Artist']));
+      Songs.Add(TJSONObject.Create(['catalogKey', 'first', 'title', 'First title', 'artist', 'Artist',
+        'revision', StringOfChar('a', 64)]));
       Room.PublishSongs(Songs);
     finally
       Songs.Free;
@@ -49,6 +51,16 @@ begin
         if not Room.TakeOwnerPairingPrompt then raise Exception.Create('No pairing prompt');
         Room.ConfirmOwnerPairing(True);
         WriteLn('confirmed');
+      end
+      else if Line = 'trash' then
+      begin
+        if not Room.TakeOwnerCommand(Command) or (Command.CatalogKey <> 'first') or
+          (Command.DeleteRevision <> StringOfChar('a', 64)) then raise Exception.Create('Invalid delete command');
+        if not Room.MoveChartToTrash(IncludeTrailingPathDelimiter(ParamStr(4)) + 'song.txt',
+          Command.DeleteRevision, HelperError) then raise Exception.Create(HelperError);
+        Room.FinishOwnerCommand(Command, '');
+        Command := Default(TLocalOwnerCommand);
+        WriteLn('accepted');
       end
       else if (Line = 'start') or (Line = 'start-if-ready') then
       begin

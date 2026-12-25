@@ -132,7 +132,7 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
     'cancelling' => 'Cancelling',
     'cancelled' => 'Cancelled',
     'refreshing' => job.message,
-    'done' => 'Installed',
+    'done' => job.kind == 'trash' ? 'Moved to trash' : 'Installed',
     'error' => job.message,
     _ => job.state,
   };

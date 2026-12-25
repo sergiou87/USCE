@@ -151,6 +151,17 @@ def run_room(fixture, library, state, helper, dart, mobile):
             active = download_state('downloading')
             assert owner_call('cancelDownload', {'id': active['id']}, owner)[0] == 200
             assert download_state('cancelled')['id'] == active['id']
+            private_song = owner_call('library', {}, owner)[1]['songs'][0]
+            assert private_song['revision'] == 'a' * 64
+            assert owner_call('trash', private_song, player)[0] == 401
+            assert owner_call('trash', {'catalogKey': 'first', 'revision': 'invalid'}, owner)[0] == 404
+            status, deletion = owner_call('trash', private_song, owner)
+            assert status == 202
+            assert game('trash') == 'accepted'
+            assert owner_call('command', deletion, owner) == (200, {'status': 'accepted'})
+            assert download_state('refreshing')['kind'] == 'trash'
+            assert game('refresh') == 'refreshed'
+            assert download_state('done')['kind'] == 'trash'
 
             if dart:
                 dart_invitation = game('pair')

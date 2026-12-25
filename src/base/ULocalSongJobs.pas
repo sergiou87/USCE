@@ -12,37 +12,45 @@ type
   private
     FLock: TRTLCriticalSection;
     FWake: PRTLEvent;
-    FHelper, FDestination, FState, FName, FMessage, FId: string;
+    FHelper, FDestination, FState, FName, FMessage, FId, FKind: string;
+    FChart, FRevision: string;
+    FRoots: TStringArray;
     FTorrent: RawByteString;
     FProgress: Integer;
     FCancel: Boolean;
     FRefreshPending: Boolean;
-    procedure RunJob(const Torrent: RawByteString);
+    FLibraryMutation: Boolean;
+    function ReserveJob(const Name: string; out Error: string): Boolean;
+    procedure RunJob(const Torrent: RawByteString; const Chart, Revision: string);
     procedure SetState(const State, Name, Message: string; Progress: Integer);
   protected
     procedure Execute; override;
   public
-    constructor Create(const Helper, Destination: string);
+    constructor Create(const Helper, Destination: string; const Roots: TStringArray = nil);
     destructor Destroy; override;
     function Enqueue(const Torrent: RawByteString; out Error: string): Boolean;
+    function EnqueueTrash(const Chart, Revision: string; out Error: string): Boolean;
     function Cancel(const Id: string): Boolean;
     function Snapshot: TJSONArray;
     function NeedsRefresh: Boolean;
+    function LibraryMutationActive: Boolean;
     procedure CatalogRefreshed;
     function Available: Boolean;
+    function TrashAvailable: Boolean;
   end;
 
 implementation
 
 uses Process, jsonparser{$IFDEF UNIX}, BaseUnix{$ENDIF};
 
-constructor TLocalSongJobs.Create(const Helper, Destination: string);
+constructor TLocalSongJobs.Create(const Helper, Destination: string; const Roots: TStringArray);
 begin
   inherited Create(True);
   InitCriticalSection(FLock);
   FWake := RTLEventCreate;
   FHelper := Helper;
   FDestination := Destination;
+  FRoots := Copy(Roots);
   Start;
 end;
 
@@ -61,9 +69,40 @@ begin
   Result := (FDestination <> '') and (FHelper <> '') and FileExists(FHelper);
 end;
 
-function TLocalSongJobs.Enqueue(const Torrent: RawByteString; out Error: string): Boolean;
+function TLocalSongJobs.TrashAvailable: Boolean;
+begin
+  Result := (Length(FRoots) <> 0) and (FHelper <> '') and FileExists(FHelper);
+end;
+
+function TLocalSongJobs.ReserveJob(const Name: string; out Error: string): Boolean;
 var
   Id: TGUID;
+begin
+  Result := False;
+  if Terminated or (FState = 'queued') or (FState = 'connecting') or
+    (FState = 'downloading') or (FState = 'installing') or (FState = 'cancelling') or
+    (FState = 'refreshing') then
+  begin
+    Error := 'download_busy';
+    Exit;
+  end;
+  if CreateGUID(Id) <> 0 then
+  begin
+    Error := 'download_id_unavailable';
+    Exit;
+  end;
+  FId := Copy(GUIDToString(Id), 2, 36);
+  FState := 'queued';
+  FName := Name;
+  FMessage := '';
+  FProgress := 0;
+  FCancel := False;
+  FLibraryMutation := False;
+  Error := '';
+  Result := True;
+end;
+
+function TLocalSongJobs.Enqueue(const Torrent: RawByteString; out Error: string): Boolean;
 begin
   Result := False;
   if not Available then
@@ -73,26 +112,33 @@ begin
   end;
   EnterCriticalSection(FLock);
   try
-    if Terminated or (FState = 'queued') or (FState = 'connecting') or
-      (FState = 'downloading') or (FState = 'installing') or (FState = 'cancelling') or
-      (FState = 'refreshing') then
-    begin
-      Error := 'download_busy';
-      Exit;
-    end;
-    if CreateGUID(Id) <> 0 then
-    begin
-      Error := 'download_id_unavailable';
-      Exit;
-    end;
-    FId := Copy(GUIDToString(Id), 2, 36);
-    FState := 'queued';
-    FName := 'Song torrent';
-    FMessage := '';
-    FProgress := 0;
-    FCancel := False;
+    if not ReserveJob('Song torrent', Error) then Exit;
     FTorrent := Torrent;
-    Error := '';
+    FChart := '';
+    FKind := 'download';
+    Result := True;
+    RTLEventSetEvent(FWake);
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalSongJobs.EnqueueTrash(const Chart, Revision: string; out Error: string): Boolean;
+begin
+  Result := False;
+  if (Length(FRoots) = 0) or (FHelper = '') then
+  begin
+    Error := 'download_helper_unavailable';
+    Exit;
+  end;
+  EnterCriticalSection(FLock);
+  try
+    if not ReserveJob('Remove ' + ExtractFileName(Chart), Error) then Exit;
+    FChart := Chart;
+    FRevision := Revision;
+    FTorrent := '';
+    FKind := 'trash';
+    FLibraryMutation := True;
     Result := True;
     RTLEventSetEvent(FWake);
   finally
@@ -123,7 +169,7 @@ begin
   try
     if FId <> '' then
       Result.Add(TJSONObject.Create(['id', FId, 'state', FState, 'name', FName,
-        'message', FMessage, 'progress', FProgress]));
+        'message', FMessage, 'progress', FProgress, 'kind', FKind]));
   finally
     LeaveCriticalSection(FLock);
   end;
@@ -140,6 +186,17 @@ begin
   end;
 end;
 
+function TLocalSongJobs.LibraryMutationActive: Boolean;
+begin
+  Result := True;
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
+  try
+    Result := FLibraryMutation;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
 procedure TLocalSongJobs.CatalogRefreshed;
 begin
   EnterCriticalSection(FLock);
@@ -147,6 +204,7 @@ begin
     if FRefreshPending then
     begin
       FRefreshPending := False;
+      FLibraryMutation := False;
       if FState = 'refreshing' then
       begin
         FState := 'done';
@@ -169,16 +227,21 @@ begin
     begin
       FRefreshPending := True;
       FState := 'refreshing';
-      FMessage := 'Files installed. Waiting for the game to refresh its library.';
+      if FKind = 'trash' then FMessage := 'Moved to trash. Waiting for the game to refresh its library.'
+      else FMessage := 'Files installed. Waiting for the game to refresh its library.';
     end
     else if FCancel and (State <> 'cancelled') and (State <> 'error') then FState := 'cancelling'
-    else FState := State;
+    else
+    begin
+      FState := State;
+      if (State = 'error') or (State = 'cancelled') then FLibraryMutation := False;
+    end;
   finally
     LeaveCriticalSection(FLock);
   end;
 end;
 
-procedure TLocalSongJobs.RunJob(const Torrent: RawByteString);
+procedure TLocalSongJobs.RunJob(const Torrent: RawByteString; const Chart, Revision: string);
 var
   Directory, Upload, CancelPath, Buffer, Chunk, FinalState, FinalName, FinalMessage: string;
   Child: TProcess;
@@ -186,6 +249,7 @@ var
   AvailableBytes, Count, LineEndAt, FinalProgress: Integer;
   CancelTick: QWord;
   Cancelling: Boolean;
+  Folder: string;
 
   procedure HandleLine(const Line: string);
   var
@@ -228,19 +292,37 @@ begin
   Upload := IncludeTrailingPathDelimiter(Directory) + 'song.torrent';
   CancelPath := IncludeTrailingPathDelimiter(Directory) + 'cancel';
   try
-    FileStream := TFileStream.Create(Upload, fmCreate);
-    try
-      FileStream.WriteBuffer(Torrent[1], Length(Torrent));
-    finally
-      FileStream.Free;
+    if Chart = '' then
+    begin
+      FileStream := TFileStream.Create(Upload, fmCreate);
+      try
+        FileStream.WriteBuffer(Torrent[1], Length(Torrent));
+      finally
+        FileStream.Free;
+      end;
     end;
     Child := TProcess.Create(nil);
     try
       Child.Executable := FHelper;
-      Child.Parameters.Add('--folder');
-      Child.Parameters.Add(FDestination);
-      Child.Parameters.Add('--torrent');
-      Child.Parameters.Add(Upload);
+      if Chart = '' then
+      begin
+        Child.Parameters.Add('--folder');
+        Child.Parameters.Add(FDestination);
+        Child.Parameters.Add('--torrent');
+        Child.Parameters.Add(Upload);
+      end
+      else
+      begin
+        Child.Parameters.Add('--trash');
+        Child.Parameters.Add(Chart);
+        Child.Parameters.Add('--revision');
+        Child.Parameters.Add(Revision);
+        for Folder in FRoots do
+        begin
+          Child.Parameters.Add('--root');
+          Child.Parameters.Add(Folder);
+        end;
+      end;
       Child.Parameters.Add('--cancel');
       Child.Parameters.Add(CancelPath);
       Child.Options := [poUsePipes, poStderrToOutPut, poNoConsole];
@@ -308,6 +390,7 @@ end;
 procedure TLocalSongJobs.Execute;
 var
   Torrent: RawByteString;
+  Chart, Revision: string;
 begin
   while not Terminated do
   begin
@@ -317,18 +400,23 @@ begin
     try
       Torrent := FTorrent;
       FTorrent := '';
+      Chart := FChart;
+      Revision := FRevision;
+      FChart := '';
       if FCancel then
       begin
         Torrent := '';
+        Chart := '';
         FState := 'cancelled';
+        FLibraryMutation := False;
       end
-      else if Torrent <> '' then FState := 'connecting';
+      else if (Torrent <> '') or (Chart <> '') then FState := 'connecting';
     finally
       LeaveCriticalSection(FLock);
     end;
-    if Torrent = '' then Continue;
+    if (Torrent = '') and (Chart = '') then Continue;
     try
-      RunJob(Torrent);
+      RunJob(Torrent, Chart, Revision);
     except
       SetState('error', '', 'Could not run the song helper.', 0);
     end;

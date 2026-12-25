@@ -3,7 +3,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from song_helper import JobCancelled, JobFailed, install, rename_exclusive, safe_path
+from song_helper import JobCancelled, JobFailed, MEDIA, install, private_directory, rename_exclusive, safe_path
+from song_trash import move_to_trash, revision
 
 
 class SongHelperTest(unittest.TestCase):
@@ -55,6 +56,39 @@ class SongHelperTest(unittest.TestCase):
                      'Song/.ultrastar-trash/chart.txt', 'Song/./chart.txt', 'Song /chart.txt'):
             with self.subTest(path=path), self.assertRaises(JobFailed):
                 safe_path(path)
+
+    def test_trash_keeps_media_referenced_by_another_root(self):
+        folder = self.library / 'Demo'
+        folder.mkdir()
+        chart = folder / 'chart.txt'
+        chart.write_text('#TITLE:Demo\n#MP3:shared.ogg\n#COVER:cover.jpg\n', encoding='utf-8')
+        (folder / 'shared.ogg').write_bytes(b'audio')
+        (folder / 'cover.jpg').write_bytes(b'cover')
+        (folder / 'unrelated.png').write_bytes(b'other')
+        other_root = self.root / 'second-library'
+        other_root.mkdir()
+        other = other_root / 'other.txt'
+        other.write_text('#TITLE:Other\n#AUDIO:../library/Demo/shared.ogg\n', encoding='utf-8')
+        approved = revision(chart)
+        move_to_trash(chart, approved, [self.library, other_root], MEDIA - {'.txt'},
+                      private_directory, rename_exclusive, lambda: None)
+        self.assertFalse(chart.exists())
+        self.assertTrue((folder / 'shared.ogg').exists())
+        self.assertTrue((folder / 'unrelated.png').exists())
+        self.assertFalse((folder / 'cover.jpg').exists())
+        trash = next((self.library / '.ultrastar-trash').iterdir())
+        self.assertEqual(revision(trash / 'Demo' / 'chart.txt'), approved)
+        self.assertTrue((trash / 'Demo' / 'cover.jpg').exists())
+
+    def test_trash_rejects_changed_chart(self):
+        chart = self.library / 'chart.txt'
+        chart.write_bytes(b'initial')
+        approved = revision(chart)
+        chart.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'chart changed'):
+            move_to_trash(chart, approved, [self.library], MEDIA - {'.txt'},
+                          private_directory, rename_exclusive, lambda: None)
+        self.assertEqual(chart.read_bytes(), b'changed')
 
 
 if __name__ == '__main__':

@@ -57,8 +57,9 @@ class DownloadJob {
     this.name,
     this.state,
     this.progress,
-    this.message,
-  );
+    this.message, [
+    this.kind = 'download',
+  ]);
 
   factory DownloadJob.fromJson(Map<String, dynamic> json) => DownloadJob(
     json['id'] as String,
@@ -66,6 +67,7 @@ class DownloadJob {
     json['state'] as String,
     json['progress'] as int,
     json['message'] as String,
+    json['kind'] as String? ?? 'download',
   );
 
   final String id;
@@ -73,6 +75,7 @@ class DownloadJob {
   final String state;
   final int progress;
   final String message;
+  final String kind;
 
   bool get canCancel => const {
     'queued',
