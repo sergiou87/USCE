@@ -78,15 +78,31 @@ Future<UltraStarServer> connectDiscoveredServer(Service service) async {
   throw const ServerError('No se pudo localizar ese servidor en la red local.');
 }
 
+Future<List<Uri>> discoveredOwnerAddresses(Service service) async {
+  final resolved = await _resolveServer(service);
+  final port = resolved.port;
+  if (port == null || port <= 0 || port > 65535) return [];
+  final host = resolved.host?.replaceFirst(RegExp(r'\.$'), '');
+  final addresses = await _resolvedAddresses(resolved, host);
+  return [
+    for (final address in addresses)
+      if (address.type == InternetAddressType.IPv4)
+        Uri(scheme: 'https', host: address.address, port: port),
+    if (host != null) Uri(scheme: 'https', host: host, port: port),
+  ];
+}
+
 class ServerDiscovery extends StatefulWidget {
   const ServerDiscovery({
     super.key,
     required this.onSelected,
     required this.enabled,
+    this.owner = false,
   });
 
   final ValueChanged<Service> onSelected;
   final bool enabled;
+  final bool owner;
 
   @override
   State<ServerDiscovery> createState() => _ServerDiscoveryState();
@@ -111,7 +127,10 @@ class _ServerDiscoveryState extends State<ServerDiscovery> {
       _searching = true;
       _unavailable = false;
     });
-    final pending = startDiscovery(_serverType, autoResolve: false);
+    final pending = startDiscovery(
+      widget.owner ? '_usce-owner._tcp' : _serverType,
+      autoResolve: false,
+    );
     try {
       final discovery = await pending.timeout(_searchTime);
       if (!mounted) {
@@ -167,17 +186,25 @@ class _ServerDiscoveryState extends State<ServerDiscovery> {
     children: [
       ListTile(
         contentPadding: EdgeInsets.zero,
-        title: const Text('Servidores en la red local'),
+        title: Text(
+          widget.owner
+              ? 'UltraStar on this network'
+              : 'Servidores en la red local',
+        ),
         trailing: IconButton(
           onPressed: widget.enabled && !_searching ? _search : null,
-          tooltip: 'Buscar servidores de nuevo',
+          tooltip: widget.owner ? 'Search again' : 'Buscar servidores de nuevo',
           icon: const Icon(Icons.refresh),
         ),
       ),
       if (_searching) const LinearProgressIndicator(),
       if (_services.isEmpty)
         Text(
-          _searching
+          widget.owner
+              ? (_searching
+                    ? 'Searching…'
+                    : 'No owner remotes found on this network.')
+              : _searching
               ? 'Buscando servidores…'
               : _unavailable
               ? 'No se pudo buscar. Comprueba el permiso de red local.'
@@ -187,7 +214,12 @@ class _ServerDiscoveryState extends State<ServerDiscovery> {
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.dns_outlined),
-          title: Text(service.name ?? 'UltraStar Songs Finder'),
+          title: Text(
+            service.name ??
+                (widget.owner
+                    ? 'UltraStar Owner Remote'
+                    : 'UltraStar Songs Finder'),
+          ),
           trailing: const Icon(Icons.chevron_right),
           enabled: widget.enabled,
           onTap: widget.enabled ? () => widget.onSelected(service) : null,

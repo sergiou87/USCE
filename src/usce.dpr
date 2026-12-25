@@ -157,6 +157,7 @@ uses
   URemoteRelayProtocol in 'base\URemoteRelayProtocol.pas',
   URemoteSongLibrary in 'base\URemoteSongLibrary.pas',
   ULocalHTTP         in 'base\ULocalHTTP.pas',
+  ULocalRemoteDiscovery in 'base\ULocalRemoteDiscovery.pas',
   ULocalOwnerAccess  in 'base\ULocalOwnerAccess.pas',
   ULocalSongJobs     in 'base\ULocalSongJobs.pas',
   ULocalSongRequests in 'base\ULocalSongRequests.pas',

@@ -270,7 +270,7 @@ implementation
 
 uses
   UAge,
-  fpsha256,
+  sha1,
   StrUtils,
   UText,
   UIni,
@@ -2272,7 +2272,8 @@ end;
 
 function ChartRevisionOf(Stream: TTextFileStream): string;
 var
-  Hash: TSHA256;
+  Hash: TSHA1Context;
+  Digest: TSHA1Digest;
   Buffer: array[0..8191] of Byte;
   Count: LongInt;
   SavedPosition: Int64;
@@ -2282,14 +2283,13 @@ begin
   SavedPosition := Stream.Position;
   try
     Stream.Position := 0;
-    Hash.Init;
+    SHA1Init(Hash);
     repeat
       Count := Stream.Read(Buffer, SizeOf(Buffer));
-      if Count > 0 then Hash.Update(@Buffer[0], Count);
+      if Count > 0 then SHA1Update(Hash, Buffer, Count);
     until Count <= 0;
-    Hash.Final;
-    Hash.OutputHexa(Result);
-    Result := LowerCase(Result);
+    SHA1Final(Hash, Digest);
+    Result := SHA1Print(Digest);
   finally
     Stream.Position := SavedPosition;
   end;

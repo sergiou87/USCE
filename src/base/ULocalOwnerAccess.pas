@@ -36,7 +36,7 @@ type
 
 implementation
 
-uses Classes, SysUtils, fpjson, jsonparser, fpsha256
+uses Classes, SysUtils, fpjson, jsonparser, sha1
   {$IFDEF MSWINDOWS}, Windows{$ENDIF};
 
 const
@@ -54,7 +54,9 @@ end;
 
 function TokenHash(const Token: string): string;
 begin
-  TSHA256.DigestHexa(BytesOf(Token), Result);
+  // The preimage is a uniformly random 256-bit bearer token. This digest is
+  // used only to avoid storing the bearer itself, not for signatures.
+  Result := SHA1Print(SHA1String(Token));
 end;
 
 constructor TLocalOwnerAccess.Create(HTTP: TLocalHTTP; const StatePath: string);
@@ -128,7 +130,13 @@ begin
     finally
       Data.Free;
     end;
-    if (FOwnerHash <> '') and (Length(FOwnerHash) <> 64) then Exit;
+    if Length(FOwnerHash) = 64 then
+    begin
+      // Preserve the certificate pin when upgrading a development build.
+      FOwnerHash := '';
+      if not Save('') then Exit;
+    end;
+    if (FOwnerHash <> '') and (Length(FOwnerHash) <> 40) then Exit;
   end
   else
   begin

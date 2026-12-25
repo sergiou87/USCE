@@ -11,7 +11,7 @@ var
 begin
   if ParamStr(1) = '--trash' then
   begin
-    if (ParamStr(3) <> '--revision') or (ParamStr(4) <> StringOfChar('a', 64)) or
+    if (ParamStr(3) <> '--revision') or (ParamStr(4) <> StringOfChar('a', 40)) or
       (ParamStr(5) <> '--root') or not DirectoryExists(ParamStr(6)) or
       (ParamStr(7) <> '--cancel') then Halt(1);
     WriteLn('{"state":"done","progress":100}');

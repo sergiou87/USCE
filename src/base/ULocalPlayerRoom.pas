@@ -27,7 +27,7 @@ type
     FSongs, FPublicSongs: TRemoteSongSnapshot;
     FSongTitles, FPlayerTokens: TStringList;
     FRequests: TLocalSongRequests;
-    FLibraryPath, FAddress, FPage, FScript, FStyles: string;
+    FLibraryPath, FAddress, FRequestedAddress, FPage, FScript, FStyles: string;
     FRoomCode, FError: string;
     FPlayingTitle, FPlayingArtist: UTF8String;
     FVolume: Integer;
@@ -73,7 +73,7 @@ type
 
 implementation
 
-uses jsonparser, Sockets;
+uses jsonparser, Sockets, ULocalRemoteDiscovery;
 
 const
   APIRoot = '/api/v1/';
@@ -141,7 +141,7 @@ begin
   FPlayerTokens.Sorted := True;
   FRequests := TLocalSongRequests.Create;
   FLibraryPath := LibraryPath;
-  FAddress := Address;
+  FRequestedAddress := Address;
   FRequestedPort := Port;
   FPage := Page;
   FScript := Script;
@@ -197,7 +197,48 @@ procedure TLocalPlayerRoom.Execute;
 var
   Server, OwnerServer: Pointer;
   Port: Word;
-  Pem: string;
+  Pem, Address, NewAddress, OwnerError: string;
+
+  procedure CloseListeners;
+  begin
+    EnterCriticalSection(FLock);
+    try
+      FOwnerPort := 0;
+      FPort := 0;
+    finally
+      LeaveCriticalSection(FLock);
+    end;
+    if OwnerServer <> nil then FHTTP.Stop(OwnerServer);
+    if Server <> nil then FHTTP.Stop(Server);
+    OwnerServer := nil;
+    Server := nil;
+  end;
+
+  procedure OpenListeners;
+  var
+    Error: string;
+  begin
+    Error := OwnerError;
+    Server := FHTTP.Start(PAnsiChar(Address), FRequestedPort, nil, nil, HandleLocalHTTP, Self);
+    if Server = nil then Error := 'bind_failed'
+    else if Pem <> '' then
+    begin
+      Port := FRequestedPort;
+      if (Port > 0) and (Port < High(Word)) then Inc(Port);
+      OwnerServer := FHTTP.Start(PAnsiChar(Address), Port, PAnsiChar(Pem), PAnsiChar(Pem), HandleOwnerHTTP, Self);
+      if OwnerServer = nil then Error := 'owner_bind_failed';
+    end;
+    EnterCriticalSection(FLock);
+    try
+      FAddress := Address;
+      FPort := FHTTP.Port(Server);
+      FOwnerPort := FHTTP.Port(OwnerServer);
+      FError := Error;
+    finally
+      LeaveCriticalSection(FLock);
+    end;
+  end;
+
 begin
   if not FHTTP.Load(FLibraryPath) then
   begin
@@ -212,50 +253,25 @@ begin
     Exit;
   end;
   if Terminated then Exit;
-  if FAddress = '' then FAddress := DefaultLocalAddress;
-  Server := FHTTP.Start(PAnsiChar(FAddress), FRequestedPort, nil, nil, HandleLocalHTTP, Self);
-  if Server = nil then
+  if Assigned(FOwner) then
   begin
-    SetError('bind_failed');
-    Exit;
+    try
+      if FOwner.Load then Pem := FOwner.Pem
+      else OwnerError := 'owner_state_unavailable';
+    except
+      OwnerError := 'owner_state_unavailable';
+    end;
   end;
+  Address := FRequestedAddress;
+  if Address = '' then Address := DefaultLocalAddress;
+  Server := nil;
   OwnerServer := nil;
   try
-    EnterCriticalSection(FLock);
-    try
-      FPort := FHTTP.Port(Server);
-    finally
-      LeaveCriticalSection(FLock);
-    end;
-    if Assigned(FOwner) then
-    begin
-      try
-        if not FOwner.Load then SetError('owner_state_unavailable')
-        else if not Terminated then
-        begin
-          Port := FRequestedPort;
-          if Port <> 0 then Inc(Port);
-          Pem := FOwner.Pem;
-          OwnerServer := FHTTP.Start(PAnsiChar(FAddress), Port, PAnsiChar(Pem), PAnsiChar(Pem),
-            HandleOwnerHTTP, Self);
-          if OwnerServer = nil then SetError('owner_bind_failed')
-          else
-          begin
-            EnterCriticalSection(FLock);
-            try
-              FOwnerPort := FHTTP.Port(OwnerServer);
-            finally
-              LeaveCriticalSection(FLock);
-            end;
-          end;
-        end;
-      except
-        SetError('owner_state_unavailable');
-      end;
-    end;
+    if not Terminated then OpenListeners;
     while not Terminated do
     begin
-      RTLEventWaitFor(FStopEvent);
+      if OwnerServer <> nil then AnnounceLocalOwner(Address, FHTTP.Port(OwnerServer), FOwner.Fingerprint);
+      RTLEventWaitFor(FStopEvent, 4000);
       if Terminated then Break;
       EnterCriticalSection(FLock);
       try
@@ -272,10 +288,18 @@ begin
       finally
         LeaveCriticalSection(FLock);
       end;
+      NewAddress := FRequestedAddress;
+      if NewAddress = '' then NewAddress := DefaultLocalAddress;
+      if (Address <> NewAddress) or (Server = nil) or (FHTTP.Running(Server) = 0) or
+        ((Pem <> '') and ((OwnerServer = nil) or (FHTTP.Running(OwnerServer) = 0))) then
+      begin
+        CloseListeners;
+        Address := NewAddress;
+        if not Terminated then OpenListeners;
+      end;
     end;
   finally
-    if OwnerServer <> nil then FHTTP.Stop(OwnerServer);
-    FHTTP.Stop(Server);
+    CloseListeners;
   end;
 end;
 
@@ -662,7 +686,7 @@ begin
     end;
     Song.CatalogKey := Args.Get('catalogKey', '');
     ChartRevision := Args.Get('revision', '');
-    if (Length(ChartRevision) <> 64) or (FSongTitles.IndexOfName(Song.CatalogKey) < 0) then
+    if (Length(ChartRevision) <> 40) or (FSongTitles.IndexOfName(Song.CatalogKey) < 0) then
     begin
       Fail(Response, 404, 'song_unavailable');
       Exit;

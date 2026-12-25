@@ -5,10 +5,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:nsd/nsd.dart' show Service;
 
 import 'owner_api.dart';
 import 'owner_downloads.dart';
 import 'owner_library.dart';
+import 'server_discovery.dart';
 
 class OwnerPage extends StatefulWidget {
   const OwnerPage({super.key, required this.legacyFinder});
@@ -196,6 +198,69 @@ class _OwnerPageState extends State<OwnerPage> {
     }
   }
 
+  Future<void> _reconnect() async {
+    final current = _api;
+    if (current == null || _working) return;
+    final service = await showDialog<Service>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Find this UltraStar again'),
+        content: SingleChildScrollView(
+          child: ServerDiscovery(
+            owner: true,
+            enabled: true,
+            onSelected: (service) => Navigator.pop(context, service),
+          ),
+        ),
+      ),
+    );
+    if (service == null || !mounted || _api != current) return;
+    setState(() => _working = true);
+    try {
+      final addresses = await discoveredOwnerAddresses(service);
+      for (final address in addresses) {
+        if (!mounted || _api != current) return;
+        final candidate = OwnerApi(
+          address,
+          current.fingerprint,
+          token: current.token,
+        );
+        var transferred = false;
+        try {
+          final requests = await candidate.requests();
+          if (!mounted || _api != current) return;
+          await _storage.write(
+            key: _storageKey,
+            value: jsonEncode({
+              'address': address.toString(),
+              'pin': current.fingerprint,
+              'token': current.token,
+            }),
+          );
+          if (!mounted || _api != current) return;
+          current.close();
+          transferred = true;
+          setState(() {
+            _api = candidate;
+            _requests = requests;
+            _message = null;
+          });
+          return;
+        } on Exception {
+          // Discovery only locates candidates. Keep the pinned certificate and
+          // reconnect only to a candidate that proves the existing identity.
+        } finally {
+          if (!transferred) candidate.close();
+        }
+      }
+      throw const OwnerApiException('request_failed');
+    } on Exception catch (error) {
+      if (mounted) setState(() => _message = _describe(error));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   @override
   void dispose() {
     _refreshTimer?.cancel();
@@ -236,6 +301,8 @@ class _OwnerPageState extends State<OwnerPage> {
             onSelected: (action) async {
               if (action == 'forget') {
                 await _forget();
+              } else if (action == 'reconnect') {
+                await _reconnect();
               } else if (context.mounted) {
                 await Navigator.push<void>(
                   context,
@@ -248,6 +315,11 @@ class _OwnerPageState extends State<OwnerPage> {
                 const PopupMenuItem(
                   value: 'forget',
                   child: Text('Forget this connection'),
+                ),
+              if (_api != null)
+                const PopupMenuItem(
+                  value: 'reconnect',
+                  child: Text('Find this UltraStar again'),
                 ),
               const PopupMenuItem(
                 value: 'legacy',

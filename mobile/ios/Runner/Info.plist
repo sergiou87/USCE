@@ -33,6 +33,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ultrastar._tcp</string>
+		<string>_usce-owner._tcp</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>

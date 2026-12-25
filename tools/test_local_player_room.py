@@ -152,7 +152,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert owner_call('cancelDownload', {'id': active['id']}, owner)[0] == 200
             assert download_state('cancelled')['id'] == active['id']
             private_song = owner_call('library', {}, owner)[1]['songs'][0]
-            assert private_song['revision'] == 'a' * 64
+            assert private_song['revision'] == 'a' * 40
             assert owner_call('trash', private_song, player)[0] == 401
             assert owner_call('trash', {'catalogKey': 'first', 'revision': 'invalid'}, owner)[0] == 404
             status, deletion = owner_call('trash', private_song, owner)

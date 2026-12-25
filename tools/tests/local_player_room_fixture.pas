@@ -22,7 +22,7 @@ begin
     Songs := TJSONArray.Create;
     try
       Songs.Add(TJSONObject.Create(['catalogKey', 'first', 'title', 'First title', 'artist', 'Artist',
-        'revision', StringOfChar('a', 64)]));
+        'revision', StringOfChar('a', 40)]));
       Room.PublishSongs(Songs);
     finally
       Songs.Free;
@@ -55,7 +55,7 @@ begin
       else if Line = 'trash' then
       begin
         if not Room.TakeOwnerCommand(Command) or (Command.CatalogKey <> 'first') or
-          (Command.DeleteRevision <> StringOfChar('a', 64)) then raise Exception.Create('Invalid delete command');
+          (Command.DeleteRevision <> StringOfChar('a', 40)) then raise Exception.Create('Invalid delete command');
         if not Room.MoveChartToTrash(IncludeTrailingPathDelimiter(ParamStr(4)) + 'song.txt',
           Command.DeleteRevision, HelperError) then raise Exception.Create(HelperError);
         Room.FinishOwnerCommand(Command, '');

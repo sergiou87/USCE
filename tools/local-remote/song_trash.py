@@ -3,7 +3,7 @@
 Adapted from Sergio Padrino's ultrastar-songs-finder library.py, aa0ef48.
 """
 
-from hashlib import sha256
+from hashlib import sha1
 import os
 from pathlib import Path
 import re
@@ -15,7 +15,7 @@ ENCODING = re.compile(rb'^#ENCODING:[ \t]*([\w-]+)', re.IGNORECASE | re.MULTILIN
 
 
 def revision(chart):
-    digest = sha256()
+    digest = sha1()
     with chart.open('rb') as stream:
         for chunk in iter(lambda: stream.read(65536), b''):
             digest.update(chunk)
