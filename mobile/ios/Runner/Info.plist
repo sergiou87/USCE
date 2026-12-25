@@ -27,7 +27,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Encuentra y conecta con servidores de UltraStar en tu red para consultar las canciones e instalar descargas.</string>
+	<string>Connect to UltraStar on your local network to control the game and manage songs.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the owner pairing code shown in UltraStar.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ultrastar._tcp</string>

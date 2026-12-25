@@ -29,6 +29,7 @@ def stage(build, game, system, openssl_licenses):
         'Its libjuice, plog and usrsctp submodules are pinned by that source revision.',
         'nlohmann/json source: https://github.com/nlohmann/json/releases/tag/v3.12.0',
         'cpp-httplib source: https://github.com/yhirose/cpp-httplib/tree/v0.72.0',
+        'QR Code generator source: https://github.com/nayuki/QR-Code-generator/tree/v1.8.0',
     ]
     for component in ['libdatachannel','libjuice','plog','usrsctplib','nlohmann_json','httplib']:
         directory = Path(cache.get(component + '_SOURCE_DIR', ''))
@@ -37,6 +38,11 @@ def stage(build, game, system, openssl_licenses):
             raise ValueError(f'Missing {component} license in native build')
         for license_file in licenses:
             notices += [f'\n--- {component}: {license_file.name} ---\n', license_file.read_text(encoding='utf-8', errors='replace')]
+    qr_source = Path(cache.get('USCE_QRCODEGEN_SOURCE_DIR', '')) / 'cpp' / 'qrcodegen.hpp'
+    qr_notice = qr_source.read_text(encoding='utf-8').split('*/', 1)[0]
+    if 'Permission is hereby granted' not in qr_notice:
+        raise ValueError('Missing QR Code generator license notice')
+    notices += ['\n--- QR Code generator ---\n', qr_notice + '*/']
     if not openssl_licenses:
         raise ValueError('Pass the OpenSSL package license used for this build')
     for license_file in openssl_licenses:

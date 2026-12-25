@@ -278,12 +278,14 @@ type
 
       // Remote bridge
       RemoteBridgeEnabled: integer;
+      LocalRemoteEnabled: Boolean;
       RemoteBridgeServerUrl: string;
       RemoteBridgeDefaultView: TCompanionView;
       function RemoteBridgeViewPolicy: LongInt;
 
       procedure Load();
       procedure Save();
+      procedure SaveLocalRemote;
       procedure SaveRecordingAssignments;
       procedure SaveNames;
       function LoadPartyRandomOptions(const Options: TPartyModeOptions): TPartyOptionValues;
@@ -1865,6 +1867,7 @@ begin
 
   MicDelay := IniFile.ReadInteger('Game', 'MicDelay', 140);
   RemoteBridgeEnabled := ReadArrayIndex(ITabs, IniFile, 'RemoteBridge', 'Enabled', DEFAULT_REMOTE_BRIDGE_ENABLED);
+  LocalRemoteEnabled := IniFile.ReadBool('LocalRemote', 'Enabled', False);
   if (RemoteBridgeEnabled < 0) then
     RemoteBridgeEnabled := DEFAULT_REMOTE_BRIDGE_ENABLED;
   RemoteBridgeServerUrl := Trim(IniFile.ReadString('RemoteBridge', 'ServerUrl', DEFAULT_REMOTE_BRIDGE_SERVER_URL));
@@ -2186,6 +2189,7 @@ begin
     IniFile.WriteInteger('Game', 'AVDelay', AVDelay);
     IniFile.WriteInteger('Game', 'MicDelay', MicDelay);
     IniFile.WriteString('RemoteBridge', 'Enabled', ITabs[RemoteBridgeEnabled]);
+    IniFile.WriteBool('LocalRemote', 'Enabled', LocalRemoteEnabled);
     IniFile.WriteString('RemoteBridge', 'ServerUrl', RemoteBridgeServerUrl);
     // Stable builds still use the independent View_* settings.
     IniFile.WriteString('RemoteBridge', 'DefaultView', CompanionViewNames[RemoteBridgeDefaultView]);
@@ -2475,6 +2479,18 @@ begin
   SavedAge := FileAge(Filename.ToNative);
   if LastReadNames >= PreviousAge then LastReadNames := SavedAge;
   if LastReadDelays >= PreviousAge then LastReadDelays := SavedAge;
+end;
+
+procedure TIni.SaveLocalRemote;
+var
+  IniFile: TIniFile;
+begin
+  IniFile := TSafeIniFile.Create(FileName.ToNative, 'TIni.SaveLocalRemote');
+  try
+    IniFile.WriteBool('LocalRemote', 'Enabled', LocalRemoteEnabled);
+  finally
+    IniFile.Free;
+  end;
 end;
 
 procedure TIni.ReloadDelays;

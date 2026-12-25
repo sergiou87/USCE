@@ -3,6 +3,7 @@
 #include <httplib.h>
 #include <openssl/pem.h>
 #include <openssl/rand.h>
+#include <qrcodegen.hpp>
 
 #include <memory>
 #include <thread>
@@ -183,4 +184,19 @@ int32_t usce_http_identity_fingerprint(const char *pem, char *fingerprint, uint3
     }
     fingerprint[64] = '\0';
     return 1;
+}
+
+int32_t usce_http_qr(const char *text, uint8_t *modules, uint32_t capacity) {
+    if (!text || !*text || !modules || std::strlen(text) > 512) return 0;
+    try {
+        const auto qr = qrcodegen::QrCode::encodeText(text, qrcodegen::QrCode::Ecc::MEDIUM);
+        const int width = qr.getSize();
+        if (static_cast<uint32_t>(width * width) > capacity) return 0;
+        for (int y = 0; y < width; ++y) {
+            for (int x = 0; x < width; ++x) modules[y * width + x] = qr.getModule(x, y);
+        }
+        return width;
+    } catch (...) {
+        return 0;
+    }
 }

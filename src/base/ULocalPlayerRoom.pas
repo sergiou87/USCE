@@ -45,8 +45,11 @@ type
     constructor Create(const LibraryPath, Address: string; Port: Word;
       const Page, Script, Styles: string; const OwnerStatePath: string = '');
     destructor Destroy; override;
+    procedure RequestStop;
     procedure PublishSongs(Songs: TJSONArray);
     procedure Status(out Port: Word; out RoomCode, Error: string);
+    function PlayerLink: string;
+    function BuildQR(const Text: string; out Modules: TBytes): Integer;
     function BeginOwnerPairing: string;
     function TakeOwnerPairingPrompt: Boolean;
     procedure ConfirmOwnerPairing(Approved: Boolean);
@@ -57,11 +60,36 @@ type
 
 implementation
 
-uses jsonparser;
+uses jsonparser, Sockets;
 
 const
   APIRoot = '/api/v1/';
   RoomCapacity = 64;
+
+function DefaultLocalAddress: string;
+var
+  Socket: TSocket;
+  Target, Local: TInetSockAddr;
+  AddressLength: TSockLen;
+begin
+  Result := '127.0.0.1';
+  Socket := fpSocket(AF_INET, SOCK_DGRAM, 0);
+  if Socket = TSocket(-1) then Exit;
+  try
+    FillChar(Target, SizeOf(Target), 0);
+    Target.sin_family := AF_INET;
+    Target.sin_port := htons(5353);
+    // A UDP connect chooses the interface for link-local multicast. It does
+    // not send a packet or require that an Internet service be reachable.
+    Target.sin_addr := StrToNetAddr('224.0.0.251');
+    if fpConnect(Socket, @Target, SizeOf(Target)) <> 0 then Exit;
+    AddressLength := SizeOf(Local);
+    if fpGetSockName(Socket, @Local, @AddressLength) = 0 then
+      Result := NetAddrToStr(Local.sin_addr);
+  finally
+    CloseSocket(Socket);
+  end;
+end;
 
 procedure HandleLocalHTTP(User, Request, Response: Pointer); cdecl;
 begin
@@ -108,8 +136,7 @@ end;
 
 destructor TLocalPlayerRoom.Destroy;
 begin
-  Terminate;
-  RTLEventSetEvent(FStopEvent);
+  RequestStop;
   WaitFor;
   FRequests.Free;
   FPlayerTokens.Free;
@@ -120,6 +147,12 @@ begin
   RTLEventDestroy(FStopEvent);
   DoneCriticalSection(FLock);
   inherited;
+end;
+
+procedure TLocalPlayerRoom.RequestStop;
+begin
+  Terminate;
+  RTLEventSetEvent(FStopEvent);
 end;
 
 procedure TLocalPlayerRoom.Execute;
@@ -141,6 +174,7 @@ begin
     Exit;
   end;
   if Terminated then Exit;
+  if FAddress = '' then FAddress := DefaultLocalAddress;
   Server := FHTTP.Start(PAnsiChar(FAddress), FRequestedPort, nil, nil, HandleLocalHTTP, Self);
   if Server = nil then
   begin
@@ -204,6 +238,18 @@ begin
   finally
     if OwnerServer <> nil then FHTTP.Stop(OwnerServer);
     FHTTP.Stop(Server);
+  end;
+end;
+
+function TLocalPlayerRoom.PlayerLink: string;
+begin
+  Result := '';
+  EnterCriticalSection(FLock);
+  try
+    if FPort <> 0 then
+      Result := 'http://' + FAddress + ':' + IntToStr(FPort) + '/#room=' + FRoomCode;
+  finally
+    LeaveCriticalSection(FLock);
   end;
 end;
 
@@ -314,6 +360,13 @@ begin
   finally
     LeaveCriticalSection(FLock);
   end;
+end;
+
+function TLocalPlayerRoom.BuildQR(const Text: string; out Modules: TBytes): Integer;
+begin
+  SetLength(Modules, 177 * 177);
+  Result := FHTTP.QR(PAnsiChar(Text), @Modules[0], Length(Modules));
+  SetLength(Modules, Result * Result);
 end;
 
 procedure TLocalPlayerRoom.PublishSongs(Songs: TJSONArray);

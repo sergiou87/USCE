@@ -155,6 +155,8 @@ var
   LocalRoomLibraryRevision: QWord;
   LocalRoomStatusReported: Boolean;
   LocalOwnerPopupOpen: Boolean;
+  LocalPairingQR: Boolean;
+  LocalRoomStopping: Boolean;
   LastRemoteCommandTick: cardinal = 0;
   BridgeSession: cardinal = 0;
   BridgeActive: boolean = false;
@@ -331,14 +333,13 @@ var
 
 begin
   Address := Params.LocalRemoteAddress;
-  if Address = '' then Exit;
-  if not TryStrToHostAddr(Address, IPAddress) or (Address = '0.0.0.0') then
+  if (Address = '') and not Ini.LocalRemoteEnabled then Exit;
+  if (Address <> '') and (not TryStrToHostAddr(Address, IPAddress) or (Address = '0.0.0.0')) then
   begin
     Log.LogError('Local player room requires a specific IPv4 address', 'Local Remote');
     Exit;
   end;
-  Address := HostAddrToStr(IPAddress);
-  Params.LocalRemoteAddress := Address;
+  if Address <> '' then Address := HostAddrToStr(IPAddress);
 
   {$IFDEF MSWINDOWS}LibraryPath := 'usce-phone-audio.dll';{$ENDIF}
   {$IFDEF DARWIN}LibraryPath := 'libusce-phone-audio.dylib';{$ENDIF}
@@ -349,6 +350,8 @@ begin
     Page := ReadAsset('index.html');
     Script := ReadAsset('room.js');
     Styles := ReadAsset('room.css');
+    LocalRoomStatusReported := False;
+    LocalRoomLibraryRevision := High(QWord);
     LocalPlayerRoom := TLocalPlayerRoom.Create(LibraryPath, Address, 8765, Page, Script, Styles,
       IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json');
   except
@@ -368,39 +371,83 @@ begin
   if Approved and Assigned(LocalPlayerRoom) then LocalPlayerRoom.RevokeOwner;
 end;
 
-function HandleLocalRemoteKey(Key: LongInt): Boolean;
+procedure EnableLocalRemote(Approved: Boolean; Data: Pointer);
+begin
+  LocalOwnerPopupOpen := False;
+  if not Approved then Exit;
+  Ini.LocalRemoteEnabled := True;
+  Ini.SaveLocalRemote;
+  StartLocalPlayerRoom;
+end;
+
+procedure OpenLocalRemoteCode(Owner: Boolean);
 var
-  Link, RoomCode, Error: string;
-  Port: Word;
+  Link: string;
+  Modules: TBytes;
+  Width: Integer;
+begin
+  LocalPairingQR := False;
+  if Owner then Link := LocalPlayerRoom.BeginOwnerPairing
+  else Link := LocalPlayerRoom.PlayerLink;
+  if Link = '' then
+  begin
+    ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_NOT_READY'));
+    Exit;
+  end;
+  Width := LocalPlayerRoom.BuildQR(Link, Modules);
+  SDL_SetClipboardText(PAnsiChar(Link));
+  LocalPairingQR := Owner;
+  if Owner then
+    ScreenPopupInfo.ShowQRPopup(Language.Translate('LOCAL_REMOTE_PAIRING_LINK'), Modules, Width)
+  else
+    ScreenPopupInfo.ShowQRPopup(Format(Language.Translate('LOCAL_REMOTE_ROOM_LINK'), [Link]), Modules, Width);
+end;
+
+procedure LocalRemoteMenu(Value: Integer; Data: Pointer);
+begin
+  if not Assigned(LocalPlayerRoom) or LocalRoomStopping then Exit;
+  case Value of
+    0: OpenLocalRemoteCode(False);
+    1: OpenLocalRemoteCode(True);
+    2:
+    begin
+      Ini.LocalRemoteEnabled := False;
+      Ini.SaveLocalRemote;
+      Params.LocalRemoteAddress := '';
+      LocalRoomStopping := True;
+      LocalPlayerRoom.RequestStop;
+    end;
+  end;
+end;
+
+function HandleLocalRemoteKey(Key: LongInt): Boolean;
 begin
   Result := False;
-  if not Assigned(LocalPlayerRoom) or ModalPopupOpen or Assigned(Display.NextScreen) or
-    (Display.CurrentScreen <> @ScreenMain) or LibraryLockdown.Active then Exit;
+  if ModalPopupOpen or Assigned(Display.NextScreen) or LocalRoomStopping or
+    ((Display.CurrentScreen <> @ScreenMain) and (Display.CurrentScreen <> @ScreenOptionsNetwork)) or
+    LibraryLockdown.Active then Exit;
+  LocalPairingQR := False;
   case Key of
     SDLK_F7:
       begin
-        LocalPlayerRoom.Status(Port, RoomCode, Error);
-        if Port = 0 then
-          ScreenPopupInfo.ShowPopup('LOCAL_REMOTE_NOT_READY')
+        if Assigned(LocalPlayerRoom) then
+          ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_MENU'),
+            [Language.Translate('LOCAL_REMOTE_PLAYERS'), Language.Translate('LOCAL_REMOTE_OWNER'),
+             Language.Translate('LOCAL_REMOTE_DISABLE')], @LocalRemoteMenu, nil, 0, -1)
         else
         begin
-          Link := 'http://' + Params.LocalRemoteAddress + ':' + IntToStr(Port) + '/#room=' + RoomCode;
-          SDL_SetClipboardText(PAnsiChar(Link));
-          ScreenPopupInfo.ShowPopup(Format(Language.Translate('LOCAL_REMOTE_ROOM_LINK'), [Link]));
+          LocalOwnerPopupOpen := True;
+          ScreenPopupCheck.ShowPopup('LOCAL_REMOTE_ENABLE', @EnableLocalRemote, nil, False);
         end;
       end;
     SDLK_F8:
       begin
-        Link := LocalPlayerRoom.BeginOwnerPairing;
-        if Link = '' then ScreenPopupInfo.ShowPopup('LOCAL_REMOTE_NOT_READY')
-        else
-        begin
-          SDL_SetClipboardText(PAnsiChar(Link));
-          ScreenPopupInfo.ShowPopup('LOCAL_REMOTE_PAIRING_LINK');
-        end;
+        if not Assigned(LocalPlayerRoom) then Exit;
+        OpenLocalRemoteCode(True);
       end;
     SDLK_F9:
       begin
+        if not Assigned(LocalPlayerRoom) then Exit;
         LocalOwnerPopupOpen := True;
         ScreenPopupCheck.ShowPopup('LOCAL_REMOTE_REVOKE_OWNER', @RevokeLocalOwner, nil, False);
       end;
@@ -419,11 +466,24 @@ var
   RoomCode, Error: string;
 begin
   if not Assigned(LocalPlayerRoom) then Exit;
-  if not LocalOwnerPopupOpen and not LibraryLockdown.Active and not ModalPopupOpen and
+  if LocalRoomStopping then
+  begin
+    if LocalPlayerRoom.Finished then
+    begin
+      FreeAndNil(LocalPlayerRoom);
+      LocalRoomStopping := False;
+    end;
+    Exit;
+  end;
+  if not LocalOwnerPopupOpen and not LibraryLockdown.Active and
+    (not ModalPopupOpen or (LocalPairingQR and Assigned(ScreenPopupInfo) and ScreenPopupInfo.Visible)) and
     not Assigned(Display.NextScreen) and
-    ((Display.CurrentScreen = @ScreenMain) or (Display.CurrentScreen = @ScreenSong)) and
+    ((Display.CurrentScreen = @ScreenMain) or (Display.CurrentScreen = @ScreenSong) or
+     (Display.CurrentScreen = @ScreenOptionsNetwork)) and
     LocalPlayerRoom.TakeOwnerPairingPrompt then
   begin
+    if LocalPairingQR and Assigned(ScreenPopupInfo) then ScreenPopupInfo.Visible := False;
+    LocalPairingQR := False;
     LocalOwnerPopupOpen := True;
     ScreenPopupCheck.ShowPopup('LOCAL_REMOTE_CONFIRM_OWNER', @ConfirmLocalOwner, nil, False);
   end;
@@ -447,8 +507,8 @@ begin
   LocalPlayerRoom.Status(Port, RoomCode, Error);
   LocalRoomStatusReported := (Port <> 0) or (Error <> '');
   if Error <> '' then Log.LogError(Error, 'Local Remote')
-  else if (Port <> 0) and IsConsole then
-    WriteLn('Local player room: http://', Params.LocalRemoteAddress, ':', Port, '/#room=', RoomCode);
+  else if (Port <> 0) and (Params.LocalRemoteAddress <> '') and IsConsole then
+    WriteLn('Local player room: ', LocalPlayerRoom.PlayerLink);
 end;
 
 procedure Main;
@@ -1014,7 +1074,8 @@ var
   I: Integer;
   Reason: string;
 begin
-  if not Assigned(LocalPlayerRoom) or not LocalPlayerRoom.TakeOwnerCommand(Request) then Exit;
+  if not Assigned(LocalPlayerRoom) or LocalRoomStopping or
+    not LocalPlayerRoom.TakeOwnerCommand(Request) then Exit;
   Reason := 'game_unavailable';
   try
     if LibraryLockdown.Active then Exit;

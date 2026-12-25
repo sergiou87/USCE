@@ -69,5 +69,10 @@ int main() {
     if (!expect(secure && secure->body == "Bearer owner", "serve requests over TLS")) return 1;
     httplib::SSLClient untrusted("127.0.0.1", usce_http_port(tls.get()));
     if (!expect(!untrusted.Get("/token"), "unpaired client does not trust the local certificate")) return 1;
+    uint8_t modules[177 * 177]{};
+    const auto width = usce_http_qr("http://127.0.0.1:8765/#room=TEST", modules, sizeof(modules));
+    if (!expect(width >= 21 && modules[0] == 1 && modules[width + 1] == 0 &&
+                modules[3 * width + 3] == 1, "QR finder pattern") ||
+        !expect(usce_http_qr("not enough room", modules, 1) == 0, "QR output bounds")) return 1;
     std::cout << "Local HTTP transport: passed\n";
 }

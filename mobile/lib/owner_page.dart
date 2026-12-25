@@ -4,6 +4,7 @@ import 'dart:convert';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'owner_api.dart';
 
@@ -117,6 +118,16 @@ class _OwnerPageState extends State<OwnerPage> {
       candidate?.close();
       if (mounted) setState(() => _working = false);
     }
+  }
+
+  Future<void> _scan() async {
+    final invitation = await Navigator.push<String>(
+      context,
+      MaterialPageRoute<String>(builder: (_) => const _PairingScanner()),
+    );
+    if (invitation == null || !mounted) return;
+    _invitation.text = invitation;
+    await _pair();
   }
 
   Future<void> _refresh() async {
@@ -255,6 +266,11 @@ class _OwnerPageState extends State<OwnerPage> {
                     onPressed: _working ? null : _pair,
                     child: const Text('Pair'),
                   ),
+                  TextButton.icon(
+                    onPressed: _working ? null : _scan,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Scan owner code'),
+                  ),
                 ] else ...[
                   Text(
                     'Up next',
@@ -362,4 +378,39 @@ class _OwnerPageState extends State<OwnerPage> {
             ),
     );
   }
+}
+
+class _PairingScanner extends StatefulWidget {
+  const _PairingScanner();
+
+  @override
+  State<_PairingScanner> createState() => _PairingScannerState();
+}
+
+class _PairingScannerState extends State<_PairingScanner> {
+  bool _found = false;
+
+  void _detect(BarcodeCapture capture) {
+    if (_found) return;
+    for (final barcode in capture.barcodes) {
+      final value = barcode.rawValue;
+      if (value == null) continue;
+      try {
+        OwnerInvitation.parse(value);
+      } on FormatException {
+        continue;
+      } on OwnerApiException {
+        continue;
+      }
+      _found = true;
+      Navigator.pop(context, value);
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan the UltraStar owner code')),
+    body: MobileScanner(onDetect: _detect),
+  );
 }

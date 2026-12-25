@@ -28,6 +28,8 @@ USCE_PA uint32_t usce_http_create_identity(char *pem, uint32_t capacity);
 // Writes 64 lowercase hexadecimal SHA-256 digits and a terminator.
 USCE_PA int32_t usce_http_identity_fingerprint(const char *pem, char *fingerprint,
                                               uint32_t capacity);
+// Writes width squared one-byte modules. Returns the square width or zero.
+USCE_PA int32_t usce_http_qr(const char *text, uint8_t *modules, uint32_t capacity);
 
 #ifdef __cplusplus
 }

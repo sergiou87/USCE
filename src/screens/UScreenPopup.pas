@@ -165,6 +165,8 @@ type
       function ButtonWidth(const Caption: UTF8String): real;
       function MeasureLineCount(const Msg: UTF8String; MaxWidth: real): integer;
       procedure LayoutPopup(const Msg: UTF8String; const Captions: array of UTF8String);
+    private
+      FQRCode: TQuadList;
     public
       Visible: boolean; //Whether the Menu should be Drawn
 
@@ -177,6 +179,7 @@ type
           Handler: TPopupErrorHandler; HandlerData: Pointer; DefaultInteraction: integer;
           CancelValue: integer; const Title: UTF8String = ''); overload;
       function Draw: boolean; override;
+      procedure ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer);
   end;
 
   TScreenPopupError = class(TScreenPopup)
@@ -1624,6 +1627,7 @@ function TScreenPopup.Draw: boolean;
 begin
   Renderer.ClearFrameBuffer(CLEAR_DEPTH);
   Result := inherited Draw;
+  if Length(FQRCode) <> 0 then Renderer.DrawQuads(FQRCode);
 end;
 
 procedure TScreenPopup.OnShow;
@@ -1881,6 +1885,7 @@ procedure TScreenPopup.ShowPopup(const Msg: UTF8String; const Captions: array of
     Handler: TPopupErrorHandler; HandlerData: Pointer; DefaultInteraction: integer;
     CancelValue: integer; const Title: UTF8String); overload;
 begin
+  FQRCode := nil;
   Visible := true;
   Background.OnShow;
   fHandler := Handler;
@@ -1896,6 +1901,71 @@ begin
   end;
 
   ConfigureButtons(Captions, DefaultInteraction);
+end;
+
+procedure TScreenPopup.ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer);
+var
+  Size, Step, X, Y, BoxX, BoxY, BoxW, BoxH: Single;
+  Row, Column, Count: Integer;
+
+  procedure AddQuad(QX, QY, Side, Color: Single);
+  begin
+    with FQRCode[Count] do
+    begin
+      X := QX;
+      Y := QY;
+      W := Side;
+      H := Side;
+      ColR := Color;
+      ColG := Color;
+      ColB := Color;
+      Alpha := 1;
+      Gradient := gdNone;
+    end;
+    Inc(Count);
+  end;
+
+begin
+  ShowPopup(Msg);
+  if (Width <= 0) or (Width * Width <> Length(Modules)) then Exit;
+
+  BoxW := Min(RenderW * 0.84, 710);
+  BoxH := RenderH * 0.76;
+  BoxX := (RenderW - BoxW) / 2;
+  BoxY := (RenderH - BoxH) / 2;
+  if Length(Statics) > 0 then
+  begin
+    Statics[0].Texture.X := BoxX;
+    Statics[0].Texture.Y := BoxY;
+    Statics[0].Texture.W := BoxW;
+    Statics[0].Texture.H := BoxH;
+  end;
+  Text[0].X := BoxX + BoxW / 2;
+  Text[0].Y := BoxY + BoxH * 0.13;
+  Text[0].W := BoxW - 32;
+  Text[0].H := BoxH * 0.22;
+  Text[0].Align := 1;
+  if Length(Text) > 1 then
+  begin
+    Text[1].X := BoxX + BoxW / 2;
+    Text[1].Y := BoxY + BoxH * 0.035;
+    Text[1].Align := 1;
+  end;
+  Button[0].X := BoxX + (BoxW - Button[0].W) / 2;
+  Button[0].Y := BoxY + BoxH - Button[0].H - 12;
+
+  Step := Max(1, Floor(Min(BoxW * 0.82, BoxH * 0.53) / (Width + 8)));
+  Size := Step * (Width + 8);
+  X := Floor((RenderW - Size) / 2);
+  Y := Floor(BoxY + BoxH * 0.31);
+  Count := 0;
+  SetLength(FQRCode, 1 + Width * Width);
+  AddQuad(X, Y, Size, 1);
+  for Row := 0 to Width - 1 do
+    for Column := 0 to Width - 1 do
+      if Modules[Row * Width + Column] <> 0 then
+        AddQuad(X + (Column + 4) * Step, Y + (Row + 4) * Step, Step, 0);
+  SetLength(FQRCode, Count);
 end;
 
 { TScreenPopupError }
