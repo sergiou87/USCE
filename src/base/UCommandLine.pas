@@ -76,6 +76,7 @@ type
       ShowScores: boolean;
 
       Renderer: string;
+      LocalRemoteAddress: string;
       Lockdown: boolean;
       PlaylistName: UTF8String;
       PlaybackResults, PlaybackHighScores, PlaybackSongDisplay, PlaybackSingingDisplay: integer;
@@ -145,6 +146,7 @@ begin
   writeln('  --'+ cIgnoreDuplicateSongs +' : Skip the duplicate-song dialog without changing song files');
   writeln('  '+ Fmt(cSong + ' <file>') +' : Sing only the given song file, then exit');
   writeln('  -screens <1|2> : Override the saved player displays for this run');
+  writeln('  --local-remote <IPv4 address> : Start the experimental local player room');
   writeln('  -lockdown -playlist <name> -password <password> (always repeats)');
   writeln('  -results / -highscores <manual|skip|5|10|20|30|40|50|60>');
   writeln('  -song-display <lyrics-progress|lyrics|progress|none>');
@@ -224,6 +226,14 @@ begin
       // boolean triggers
       if Command = 'lockdown' then
         Lockdown := true
+      else if Command = '-local-remote' then
+      begin
+        if (I < PCount) and (ParamStr(I + 1) <> '') and (ParamStr(I + 1)[1] <> '-') then
+        begin
+          LocalRemoteAddress := ParamStr(I + 1);
+          SkipThrough := I + 1;
+        end;
+      end
       else if (Command = 'playlist') or (Command = 'password') or
         (Command = 'results') or (Command = 'highscores') or
         (Command = 'song-display') or (Command = 'singing-display') then

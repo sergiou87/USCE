@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>UltraStar Player Room</title>
+  <link rel="stylesheet" href="/room.css">
+  <script src="/room.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>UltraStar Player Room</h1>
+    <p id="status" role="status"></p>
+    <form id="join">
+      <label for="code">Room code</label>
+      <input id="code" autocomplete="off" autocapitalize="characters" required>
+      <button>Join room</button>
+    </form>
+    <div id="player" hidden>
+      <section aria-labelledby="queue-title">
+        <h2 id="queue-title">Up next</h2>
+        <ul id="queue"></ul>
+      </section>
+      <section aria-labelledby="requests-title">
+        <h2 id="requests-title">Requests</h2>
+        <ul id="requests"></ul>
+      </section>
+      <section aria-labelledby="songs-title">
+        <h2 id="songs-title">Songs</h2>
+        <label for="search">Filter by title or artist</label>
+        <input id="search" type="search" autocomplete="off">
+        <ul id="songs"></ul>
+        <button id="load-more" type="button">Load more songs</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

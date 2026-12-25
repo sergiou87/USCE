@@ -98,6 +98,7 @@ type
     fWatcher: TLibraryWatch;
     fWatchRoots: string;
     fOwnerThread: cardinal; // SDL_ThreadID returns a Uint32, not a native thread handle.
+    fLibraryRevision: QWord;
     function GetFailedSongCount: integer;
     procedure PollLibraryChanges;
     function RequestRefreshPaths(const Roots: TPathDynArray): boolean;
@@ -126,6 +127,7 @@ type
     procedure Sort(Order: TSortingType);
     property  Processing: boolean read fProcessing;
     property FailedSongCount: integer read GetFailedSongCount;
+    property LibraryRevision: QWord read fLibraryRevision;
   end;
 
   TCatSongs = class
@@ -323,6 +325,7 @@ begin
       ScreenSong.GenerateThumbnails();
       ScreenSong.OnShow; // refresh ScreenSong
     end;
+    Inc(fLibraryRevision);
 
   finally
     SetLength(SongFiles, 0);
@@ -503,6 +506,7 @@ begin
     end;
     SongList.Free;
     SongList := NewList;
+    Inc(fLibraryRevision);
     Result := true;
   finally
     FreeAndNil(fRefresh);

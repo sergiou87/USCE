@@ -102,6 +102,7 @@ uses
   fpjson,
   URemoteBridgeIPC, URemoteInput, UPartyAudience,
   URemoteSongLibrary,
+  ULocalPlayerRoom, Sockets,
   URemoteControl, UScreenPartyQuiz,
   UBeatTimer,
   UPlatform,
@@ -150,6 +151,9 @@ const
 
 var
   RemoteCommandQueue: array of PRemoteCommandData;
+  LocalPlayerRoom: TLocalPlayerRoom;
+  LocalRoomLibraryRevision: QWord;
+  LocalRoomStatusReported: Boolean;
   LastRemoteCommandTick: cardinal = 0;
   BridgeSession: cardinal = 0;
   BridgeActive: boolean = false;
@@ -304,6 +308,85 @@ begin
   end;
 end;
 
+procedure StartLocalPlayerRoom;
+var
+  Assets, LibraryPath, Address: string;
+  IPAddress: in_addr;
+  Page, Script, Styles: RawByteString;
+
+  function ReadAsset(const Name: string): RawByteString;
+  var
+    Stream: TFileStream;
+  begin
+    Result := '';
+    Stream := TFileStream.Create(Assets + Name, fmOpenRead or fmShareDenyWrite);
+    try
+      SetLength(Result, Stream.Size);
+      if Result <> '' then Stream.ReadBuffer(Result[1], Length(Result));
+    finally
+      Stream.Free;
+    end;
+  end;
+
+begin
+  Address := Params.LocalRemoteAddress;
+  if Address = '' then Exit;
+  if not TryStrToHostAddr(Address, IPAddress) or (Address = '0.0.0.0') then
+  begin
+    Log.LogError('Local player room requires a specific IPv4 address', 'Local Remote');
+    Exit;
+  end;
+  Address := HostAddrToStr(IPAddress);
+  Params.LocalRemoteAddress := Address;
+
+  {$IFDEF MSWINDOWS}LibraryPath := 'usce-phone-audio.dll';{$ENDIF}
+  {$IFDEF DARWIN}LibraryPath := 'libusce-phone-audio.dylib';{$ENDIF}
+  {$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN)}LibraryPath := 'libusce-phone-audio.so';{$ENDIF}
+  LibraryPath := ExtractFilePath(ExpandFileName(ParamStr(0))) + LibraryPath;
+  Assets := IncludeTrailingPathDelimiter(ResourcesPath.Append('local-remote').ToNative);
+  try
+    Page := ReadAsset('index.html');
+    Script := ReadAsset('room.js');
+    Styles := ReadAsset('room.css');
+    LocalPlayerRoom := TLocalPlayerRoom.Create(LibraryPath, Address, 8765, Page, Script, Styles);
+  except
+    on E: Exception do Log.LogError(E.Message, 'Local Remote');
+  end;
+end;
+
+procedure UpdateLocalPlayerRoom;
+var
+  Catalog: TJSONArray;
+  I: Integer;
+  Song: TSong;
+  Port: Word;
+  RoomCode, Error: string;
+begin
+  if not Assigned(LocalPlayerRoom) then Exit;
+  if LocalRoomLibraryRevision <> Songs.LibraryRevision then
+  begin
+    Catalog := TJSONArray.Create;
+    try
+      for I := 0 to Songs.SongList.Count - 1 do
+      begin
+        Song := TSong(Songs.SongList[I]);
+        Catalog.Add(TJSONObject.Create(['catalogKey', string(RemoteCatalogKey(Song)),
+          'title', string(Song.Title), 'artist', string(Song.Artist)]));
+      end;
+      LocalPlayerRoom.PublishSongs(Catalog);
+      LocalRoomLibraryRevision := Songs.LibraryRevision;
+    finally
+      Catalog.Free;
+    end;
+  end;
+  if LocalRoomStatusReported then Exit;
+  LocalPlayerRoom.Status(Port, RoomCode, Error);
+  LocalRoomStatusReported := (Port <> 0) or (Error <> '');
+  if Error <> '' then Log.LogError(Error, 'Local Remote')
+  else if (Port <> 0) and IsConsole then
+    WriteLn('Local player room: http://', Params.LocalRemoteAddress, ':', Port, '/#room=', RoomCode);
+end;
+
 procedure Main;
 var
   WindowTitle: string;
@@ -435,6 +518,7 @@ begin
     Display.SetCursor;
 
     ApplyRemoteBridgeSettings;
+    StartLocalPlayerRoom;
 
     {**
       * Start background music
@@ -458,6 +542,7 @@ begin
     // call an uninitialize routine for every initialize step
     // or at least use the corresponding Free methods
 
+    FreeAndNil(LocalPlayerRoom);
     RemoteBridgeIPC.Stop;
     if Assigned(Songs) then Songs.StopRefresh;
 
@@ -1174,6 +1259,7 @@ begin
         (Display.NextScreen <> @ScreenSing));
       RemoteBridgeIPC.RefreshRemoteInputs;
       ProcessRemoteCommandQueue;
+      UpdateLocalPlayerRoom;
 
       // display
       Done := not Display.Draw;

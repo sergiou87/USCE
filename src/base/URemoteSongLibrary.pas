@@ -4,6 +4,7 @@ unit URemoteSongLibrary;
 {$IFDEF FPC}{$MODE Delphi}{$H+}{$ENDIF}
 interface
 uses UPath, USong;
+function RemoteCatalogKey(const Item: TSong): UTF8String;
 function RemoteSongToJson(const SongIndex: integer): string;
 function RemoteSongLibraryJson: string;
 function RemotePlaylistFieldsJson: string;
@@ -59,6 +60,12 @@ begin
   if CoverPath.IsFile then Result := CoverPath.ToUTF8;
 end;
 
+function RemoteCatalogKey(const Item: TSong): UTF8String;
+begin
+  // Stable within this game installation, without exposing the song file path.
+  Result := SHA1Print(SHA1String(Item.Path.Append(Item.FileName).ToUTF8(false)));
+end;
+
 function RemoteSongToJson(const SongIndex: integer): string;
 var
   Item: TSong;
@@ -76,8 +83,7 @@ begin
 
   SelectRemoteAudio(Item, AudioPath, AudioSource);
   SongKey := LowerCase(Item.Artist + ' - ' + Item.Title);
-  // Stable within this game installation, without exposing the song file path.
-  CatalogKey := SHA1Print(SHA1String(Item.Path.Append(Item.FileName).ToUTF8(false)));
+  CatalogKey := RemoteCatalogKey(Item);
   SearchText := Trim(
     Item.ArtistASCII + ' ' +
     Item.TitleASCII + ' ' +
