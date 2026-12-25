@@ -117,7 +117,7 @@ uses
   UFramePacer,
   UWebcam,
   ULibraryLockdown,
-  ULockdownUI, UDuplicateSongUI, ULockdownLaunch, USong, UScreenContinuousPlayback;
+  ULockdownUI, UDuplicateSongUI, ULockdownLaunch, UNote, USong, UScreenContinuousPlayback;
   //UVideoAcinerella;
 
 type
@@ -157,6 +157,7 @@ var
   LocalOwnerPopupOpen: Boolean;
   LocalPairingQR: Boolean;
   LocalRoomStopping: Boolean;
+  LocalRoomPlayingTitle, LocalRoomPlayingArtist: UTF8String;
   LastRemoteCommandTick: cardinal = 0;
   BridgeSession: cardinal = 0;
   BridgeActive: boolean = false;
@@ -464,6 +465,7 @@ var
   Song: TSong;
   Port: Word;
   RoomCode, Error: string;
+  PlayingTitle, PlayingArtist: UTF8String;
 begin
   if not Assigned(LocalPlayerRoom) then Exit;
   if LocalRoomStopping then
@@ -502,6 +504,19 @@ begin
     finally
       Catalog.Free;
     end;
+  end;
+  PlayingTitle := '';
+  PlayingArtist := '';
+  if (Display.CurrentScreen = @ScreenSing) and Assigned(CurrentSong) then
+  begin
+    PlayingTitle := CurrentSong.Title;
+    PlayingArtist := CurrentSong.Artist;
+  end;
+  if (PlayingTitle <> LocalRoomPlayingTitle) or (PlayingArtist <> LocalRoomPlayingArtist) then
+  begin
+    LocalPlayerRoom.PublishPlaying(PlayingTitle, PlayingArtist);
+    LocalRoomPlayingTitle := PlayingTitle;
+    LocalRoomPlayingArtist := PlayingArtist;
   end;
   if LocalRoomStatusReported then Exit;
   LocalPlayerRoom.Status(Port, RoomCode, Error);

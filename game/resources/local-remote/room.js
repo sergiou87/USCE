@@ -11,7 +11,8 @@ let snapshotId = '';
 let songs = [];
 let room = [];
 let roomTimer;
-const votes = new Set();
+let searchTimer;
+let catalogSequence = 0;
 
 const messages = {
   join_required: 'This room ended. Get a new room code from UltraStar.',
@@ -43,9 +44,10 @@ function showError(error) {
 
 function leaveRoom() {
   clearTimeout(roomTimer);
+  clearTimeout(searchTimer);
   token = '';
   sessionStorage.removeItem(storageKey);
-  votes.clear();
+  catalogSequence++;
   songs = [];
   room = [];
   snapshotId = '';
@@ -84,23 +86,24 @@ function drawRoom() {
   find('queue').replaceChildren(...(queue.length ? queue.map(item => row(item.title || 'Song unavailable')) : [row('No approved songs.')]));
   find('requests').replaceChildren(...(requests.length ? requests.map(item => {
     if (!item.available) return row('Song unavailable');
-    const voted = votes.has(item.id);
+    const voted = item.voted;
     return row(`${item.title} · ${item.votes} ${item.votes === 1 ? 'vote' : 'votes'}`,
       voted ? 'Remove vote' : 'Vote', async () => {
-        const data = await api('vote', { id: item.id, active: !voted });
-        if (voted) votes.delete(item.id);
-        else votes.add(item.id);
-        room = data.requests;
-        drawRoom();
+        applyRoom(await api('vote', { id: item.id, active: !voted }));
       });
   }) : [row('No pending requests.')]));
 }
 
+function applyRoom(data) {
+  room = data.requests;
+  find('playing').textContent = data.playing
+    ? `Now playing: ${data.playing.title} · ${data.playing.artist}` : 'No song is playing.';
+  drawRoom();
+}
+
 async function refreshRoom() {
   try {
-    const data = await api('room');
-    room = data.requests;
-    drawRoom();
+    applyRoom(await api('room'));
   } catch (error) {
     showError(error);
   }
@@ -108,37 +111,37 @@ async function refreshRoom() {
 }
 
 function drawSongs() {
-  const query = find('search').value.trim().toLocaleLowerCase();
-  const matches = songs.filter(song => `${song.title} ${song.artist}`.toLocaleLowerCase().includes(query));
-  find('songs').replaceChildren(...(matches.length ? matches.map(song =>
+  find('songs').replaceChildren(...(songs.length ? songs.map(song =>
     row(`${song.title} · ${song.artist}`, 'Request', async () => {
       await api('request', { catalogKey: song.catalogKey });
-      const data = await api('room');
-      room = data.requests;
-      drawRoom();
-    })) : [row('No matching songs on the loaded pages.')]));
+      applyRoom(await api('room'));
+    })) : [row('No matching songs.')]));
 }
 
 async function loadSongs() {
+  const sequence = ++catalogSequence;
+  const query = find('search').value.trim();
   loadMore.disabled = true;
   try {
     let data;
     try {
-      data = await api('catalog', { offset: songs.length, snapshotId });
+      data = await api('catalog', { query, offset: songs.length, snapshotId });
     } catch (error) {
+      if (sequence !== catalogSequence) return;
       if (error.message !== 'snapshot_changed') throw error;
       snapshotId = '';
       songs = [];
-      data = await api('catalog');
+      data = await api('catalog', { query });
     }
+    if (sequence !== catalogSequence) return;
     snapshotId = data.snapshotId;
     songs.push(...data.songs);
     drawSongs();
     loadMore.hidden = songs.length >= data.total;
   } catch (error) {
-    showError(error);
+    if (sequence === catalogSequence) showError(error);
   } finally {
-    loadMore.disabled = false;
+    if (sequence === catalogSequence) loadMore.disabled = false;
   }
 }
 
@@ -167,7 +170,14 @@ join.onsubmit = async event => {
 };
 
 loadMore.onclick = loadSongs;
-find('search').oninput = drawSongs;
+find('search').oninput = () => {
+  clearTimeout(searchTimer);
+  ++catalogSequence;
+  snapshotId = '';
+  songs = [];
+  loadMore.hidden = true;
+  searchTimer = setTimeout(loadSongs, 220);
+};
 const roomCode = new URLSearchParams(location.hash.slice(1)).get('room');
 if (roomCode) {
   find('code').value = roomCode;

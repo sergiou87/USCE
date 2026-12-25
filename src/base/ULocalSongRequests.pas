@@ -41,7 +41,9 @@ type
       out Id: Cardinal): TLocalSongRequestResult;
     function SetVote(Id: Cardinal; const Player: UTF8String;
       Active: Boolean): TLocalSongRequestResult;
+    function HasVote(Id: Cardinal; const Player: UTF8String): Boolean;
     function Approve(Id: Cardinal): Boolean;
+    function MoveApproved(Id: Cardinal; Direction: Integer): Boolean;
     function Remove(Id: Cardinal): Boolean;
     function NextApproved(out Request: TLocalSongRequest): Boolean;
     function Snapshot: TLocalSongRequestsView;
@@ -138,6 +140,41 @@ begin
     FEntries[I] := FEntries[I + 1];
   FEntries[High(FEntries)] := Approved;
   Result := True;
+end;
+
+function TLocalSongRequests.HasVote(Id: Cardinal; const Player: UTF8String): Boolean;
+var
+  Index: Integer;
+  Voter: UTF8String;
+begin
+  Index := Find(Id);
+  if Index >= 0 then
+    for Voter in FEntries[Index].Voters do
+      if Voter = Player then Exit(True);
+  Result := False;
+end;
+
+function TLocalSongRequests.MoveApproved(Id: Cardinal; Direction: Integer): Boolean;
+var
+  Index, Target: Integer;
+  Entry: TEntry;
+begin
+  Result := False;
+  if (Direction <> -1) and (Direction <> 1) then Exit;
+  Index := Find(Id);
+  if (Index < 0) or not FEntries[Index].Request.Approved then Exit;
+  Target := Index + Direction;
+  while (Target >= 0) and (Target < Length(FEntries)) do
+  begin
+    if FEntries[Target].Request.Approved then
+    begin
+      Entry := FEntries[Index];
+      FEntries[Index] := FEntries[Target];
+      FEntries[Target] := Entry;
+      Exit(True);
+    end;
+    Inc(Target, Direction);
+  end;
 end;
 
 function TLocalSongRequests.Remove(Id: Cardinal): Boolean;

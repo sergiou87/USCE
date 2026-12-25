@@ -26,6 +26,7 @@ type
     FRequests: TLocalSongRequests;
     FLibraryPath, FAddress, FPage, FScript, FStyles: string;
     FRoomCode, FError: string;
+    FPlayingTitle, FPlayingArtist: UTF8String;
     FRequestedPort, FPort, FOwnerPort: Word;
     FOwnerCommand: TLocalOwnerCommand;
     FCommandId: Cardinal;
@@ -38,7 +39,7 @@ type
     procedure ReplyJSON(Response: Pointer; Status: Integer; Data: TJSONData);
     procedure Fail(Response: Pointer; Status: Integer; const Reason: string);
     procedure SetError(const Value: string);
-    function RoomSnapshot: TJSONObject;
+    function RoomSnapshot(const Player: string = ''): TJSONObject;
   protected
     procedure Execute; override;
   public
@@ -47,6 +48,7 @@ type
     destructor Destroy; override;
     procedure RequestStop;
     procedure PublishSongs(Songs: TJSONArray);
+    procedure PublishPlaying(const Title, Artist: UTF8String);
     procedure Status(out Port: Word; out RoomCode, Error: string);
     function PlayerLink: string;
     function BuildQR(const Text: string; out Modules: TBytes): Integer;
@@ -388,6 +390,17 @@ begin
   end;
 end;
 
+procedure TLocalPlayerRoom.PublishPlaying(const Title, Artist: UTF8String);
+begin
+  EnterCriticalSection(FLock);
+  try
+    FPlayingTitle := Title;
+    FPlayingArtist := Artist;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
 procedure TLocalPlayerRoom.Reply(Response: Pointer; Status: Integer;
   const ContentType, Text: string);
 begin
@@ -408,7 +421,7 @@ begin
   ReplyJSON(Response, Status, TJSONObject.Create(['error', Reason]));
 end;
 
-function TLocalPlayerRoom.RoomSnapshot: TJSONObject;
+function TLocalPlayerRoom.RoomSnapshot(const Player: string): TJSONObject;
 var
   Requests: TJSONArray;
   Item: TLocalSongRequest;
@@ -416,6 +429,8 @@ var
   Title: string;
 begin
   Result := TJSONObject.Create;
+  if FPlayingTitle <> '' then
+    Result.Add('playing', TJSONObject.Create(['title', string(FPlayingTitle), 'artist', string(FPlayingArtist)]));
   Requests := TJSONArray.Create;
   Result.Add('requests', Requests);
   for Item in FRequests.Snapshot do
@@ -424,7 +439,8 @@ begin
     Title := '';
     if Index >= 0 then Title := FSongTitles.ValueFromIndex[Index];
     Requests.Add(TJSONObject.Create(['id', Int64(Item.Id), 'catalogKey', string(Item.CatalogKey),
-      'title', Title, 'votes', Item.Votes, 'approved', Item.Approved, 'available', Index >= 0]));
+      'title', Title, 'votes', Item.Votes, 'approved', Item.Approved, 'available', Index >= 0,
+      'voted', (Player <> '') and FRequests.HasVote(Item.Id, Player)]));
   end;
 end;
 
@@ -435,6 +451,7 @@ var
   Id: Cardinal;
   Song: TLocalSongRequest;
   Command: TRemoteControlCommand;
+  Direction: Integer;
 begin
   if FRevoking then
   begin
@@ -478,7 +495,8 @@ begin
     else Fail(Response, 404, 'command_unavailable');
     Exit;
   end;
-  if (Path = APIRoot + 'owner/approve') or (Path = APIRoot + 'owner/dismiss') then
+  if (Path = APIRoot + 'owner/approve') or (Path = APIRoot + 'owner/dismiss') or
+    (Path = APIRoot + 'owner/move') then
   begin
     Value := Args.Find('id');
     if (Value = nil) or (Value.JSONType <> jtNumber) or (Value.AsFloat < 1) or
@@ -494,6 +512,13 @@ begin
     begin
       if FRequests.Approve(Id) then ReplyJSON(Response, 200, RoomSnapshot)
       else Fail(Response, 404, 'request_unavailable');
+    end
+    else if Path = APIRoot + 'owner/move' then
+    begin
+      Direction := Args.Get('direction', 0);
+      if FCommandState = 'queued' then Fail(Response, 409, 'command_busy')
+      else if FRequests.MoveApproved(Id, Direction) then ReplyJSON(Response, 200, RoomSnapshot)
+      else Fail(Response, 409, 'queue_changed');
     end
     else if FRequests.Remove(Id) then
     begin
@@ -639,9 +664,9 @@ begin
       end;
 
       if Path = APIRoot + 'catalog' then
-        ReplyJSON(Response, 200, FSongs.Query(Args))
+        ReplyJSON(Response, 200, FSongs.Query(Args, Trim(Args.Get('query', ''))))
       else if Path = APIRoot + 'room' then
-        ReplyJSON(Response, 200, RoomSnapshot)
+        ReplyJSON(Response, 200, RoomSnapshot(Token))
       else if Path = APIRoot + 'request' then
       begin
         CatalogKey := Args.Get('catalogKey', '');
@@ -670,7 +695,7 @@ begin
           Fail(Response, 400, 'invalid_vote')
         else
           case FRequests.SetVote(Id, Token, Value.AsBoolean) of
-            lsrOk: ReplyJSON(Response, 200, RoomSnapshot);
+            lsrOk: ReplyJSON(Response, 200, RoomSnapshot(Token));
             lsrNotFound: Fail(Response, 404, 'request_unavailable');
           else
             Fail(Response, 409, 'vote_limit');

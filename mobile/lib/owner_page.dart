@@ -278,17 +278,36 @@ class _OwnerPageState extends State<OwnerPage> {
                   ),
                   if (approved.isEmpty)
                     const ListTile(title: Text('No approved songs.')),
-                  for (final item in approved)
+                  for (final (index, item) in approved.indexed)
                     ListTile(
                       title: Text(
                         item.available ? item.title : 'Song unavailable',
                       ),
-                      trailing: IconButton(
-                        tooltip: 'Remove from queue',
-                        onPressed: _working
-                            ? null
-                            : () => _mutate((api) => api.dismiss(item.id)),
-                        icon: const Icon(Icons.close),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Move earlier',
+                            onPressed: _working || index == 0
+                                ? null
+                                : () => _mutate((api) => api.move(item.id, -1)),
+                            icon: const Icon(Icons.arrow_upward),
+                          ),
+                          IconButton(
+                            tooltip: 'Move later',
+                            onPressed: _working || index + 1 == approved.length
+                                ? null
+                                : () => _mutate((api) => api.move(item.id, 1)),
+                            icon: const Icon(Icons.arrow_downward),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove from queue',
+                            onPressed: _working
+                                ? null
+                                : () => _mutate((api) => api.dismiss(item.id)),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
                       ),
                     ),
                   FilledButton(

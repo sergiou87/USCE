@@ -104,6 +104,9 @@ class OwnerApi {
 
   Future<void> dismiss(int id) async => _post('dismiss', {'id': id});
 
+  Future<void> move(int id, int direction) async =>
+      _post('move', {'id': id, 'direction': direction});
+
   Future<void> start(int id) => _command('start', {'id': id});
 
   Future<void> control(String command) =>

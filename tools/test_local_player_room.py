@@ -66,6 +66,8 @@ def run_room(fixture, library, state, dart, mobile):
             status, catalog = call('catalog', {}, player)
             assert status == 200 and catalog['total'] == 1
             assert catalog['songs'] == [{'catalogKey': 'first', 'title': 'First title', 'artist': 'Artist'}]
+            assert call('catalog', {'query': 'ARTIST'}, player)[1]['total'] == 1
+            assert call('catalog', {'query': 'another title'}, player)[1]['total'] == 0
             assert call('request', {'catalogKey': 'missing'}, player)[0] == 404
             status, request = call('request', {'catalogKey': 'first'}, player)
             assert status == 200
@@ -74,6 +76,9 @@ def run_room(fixture, library, state, dart, mobile):
                 assert call('vote', {**request, 'active': True}, token)[0] == 200
             item = call('room', {}, player)[1]['requests'][0]
             assert item['votes'] == 2 and not item['approved'] and item['available']
+            assert item['voted']
+            newcomer = call('join', {'code': code})[1]['token']
+            assert not call('room', {}, newcomer)[1]['requests'][0]['voted']
 
             invitation = None
             for _ in range(4):

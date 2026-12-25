@@ -4,7 +4,7 @@ program LocalPlayerRoomFixture;
 {$H+}
 
 uses
-  {$IFDEF UNIX}cthreads,{$ENDIF}
+  {$IFDEF UNIX}cthreads, cwstring,{$ENDIF}
   SysUtils, fpjson, ULocalPlayerRoom;
 
 var

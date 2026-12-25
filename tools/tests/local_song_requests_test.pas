@@ -42,6 +42,9 @@ begin
     Check(Room.Approve(SecondId), 'retry approval');
     Check(Room.SetVote(FirstId, 'first-player', True) = lsrNotFound, 'cannot vote after approval');
     Check(Room.NextApproved(Request) and (Request.Id = SecondId), 'queue follows approval order');
+    Check(Room.MoveApproved(SecondId, 1), 'move approved request later');
+    Check(Room.NextApproved(Request) and (Request.Id = FirstId), 'owner determines playback order');
+    Check(Room.MoveApproved(SecondId, -1), 'move approved request earlier');
     Check(Room.Remove(SecondId), 'consume started request');
     Check(Room.NextApproved(Request) and (Request.Id = FirstId), 'next approval');
     Check(not Room.Approve(SecondId), 'cannot reapprove a removed ID');

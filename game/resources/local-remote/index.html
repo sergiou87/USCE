@@ -18,6 +18,7 @@
       <button>Join room</button>
     </form>
     <div id="player" hidden>
+      <p id="playing"></p>
       <section aria-labelledby="queue-title">
         <h2 id="queue-title">Up next</h2>
         <ul id="queue"></ul>
@@ -29,7 +30,7 @@
       <section aria-labelledby="songs-title">
         <h2 id="songs-title">Songs</h2>
         <label for="search">Filter by title or artist</label>
-        <input id="search" type="search" autocomplete="off">
+        <input id="search" type="search" autocomplete="off" maxlength="96">
         <ul id="songs"></ul>
         <button id="load-more" type="button">Load more songs</button>
       </section>

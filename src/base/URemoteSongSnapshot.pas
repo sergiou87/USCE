@@ -16,7 +16,7 @@ type
     function Chunk(Offset, Limit: integer): TJSONArray;
     function Count: integer;
     function IdentityForSong(SongId: integer): string;
-    function Query(Request: TJSONObject): TJSONObject;
+    function Query(Request: TJSONObject; const Search: UTF8String = ''): TJSONObject;
     property Id: string read FId;
   end;
 implementation
@@ -111,8 +111,11 @@ begin
   if Last >= Count then Last := Count - 1;
   for I := Offset to Last do Result.Add(FSongs.Items[I].Clone);
 end;
-function TRemoteSongSnapshot.Query(Request: TJSONObject): TJSONObject;
-var Offset, Limit: integer; Expected: string; Value: TJSONData;
+function TRemoteSongSnapshot.Query(Request: TJSONObject; const Search: UTF8String): TJSONObject;
+var Offset, Limit, I, Matches: integer; Expected: string; Value: TJSONData;
+  Filter: UnicodeString;
+  Song: TJSONObject;
+  Page: TJSONArray;
 begin
   Result := TJSONObject.Create(['snapshotId', FId, 'total', Count]);
   Value := Request.Find('offset');
@@ -143,6 +146,23 @@ begin
   end;
   Result.Add('offset', Offset);
   Result.Add('limit', Limit);
-  Result.Add('songs', Chunk(Offset, Limit));
+  if Search = '' then
+  begin
+    Result.Add('songs', Chunk(Offset, Limit));
+    Exit;
+  end;
+  Page := TJSONArray.Create;
+  Result.Add('songs', Page);
+  Matches := 0;
+  Filter := UnicodeLowerCase(UTF8Decode(Search));
+  for I := 0 to FSongs.Count - 1 do
+  begin
+    Song := FSongs.Objects[I];
+    if Pos(Filter, UnicodeLowerCase(UTF8Decode(UTF8String(Song.Get('title', '') + ' ' +
+      Song.Get('artist', ''))))) = 0 then Continue;
+    if (Matches >= Offset) and (Page.Count < Limit) then Page.Add(Song.Clone);
+    Inc(Matches);
+  end;
+  Result.Integers['total'] := Matches;
 end;
 end.
