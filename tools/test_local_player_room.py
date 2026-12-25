@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 
 
@@ -21,8 +22,8 @@ def read_line(stream):
     return lines.get(timeout=8).strip()
 
 
-def run_room(fixture, library, state, dart, mobile):
-    with subprocess.Popen([str(fixture), str(library), str(state)], stdin=subprocess.PIPE,
+def run_room(fixture, library, state, helper, dart, mobile):
+    with subprocess.Popen([str(fixture), str(library), str(state), str(helper), str(helper.parent)], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as process:
         try:
             port, code = read_line(process.stdout).split()
@@ -98,10 +99,11 @@ def run_room(fixture, library, state, dart, mobile):
                     connection.connect()
                     fingerprint = hashlib.sha256(connection.sock.getpeercert(binary_form=True)).hexdigest()
                     assert fingerprint == fields['pin'][0]
-                    headers = {'Content-Type': 'application/json'}
+                    is_file = isinstance(data, bytes)
+                    headers = {'Content-Type': 'application/x-bittorrent' if is_file else 'application/json'}
                     if token:
                         headers['Authorization'] = 'Bearer ' + token
-                    connection.request('POST', '/api/v1/owner/' + route, json.dumps(data), headers)
+                    connection.request('POST', '/api/v1/owner/' + route, data if is_file else json.dumps(data), headers)
                     response = connection.getresponse()
                     return response.status, json.loads(response.read())
                 finally:
@@ -126,6 +128,29 @@ def run_room(fixture, library, state, dart, mobile):
             assert call('room', {}, player)[1]['requests'] == []
             assert owner not in state.read_text(encoding='utf-8')
             assert call('request', {'catalogKey': 'first'}, player)[0] == 200
+
+            def download_state(expected):
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    status, data = owner_call('downloads', {}, owner)
+                    assert status == 200 and data['available']
+                    job = data['jobs'][0]
+                    if job['state'] == expected:
+                        return job
+                    if job['state'] == 'error':
+                        raise AssertionError(job)
+                    time.sleep(.025)
+                raise AssertionError(f'Expected download state {expected}, last seen {job}')
+
+            assert owner_call('download', b'install', player)[0] == 401
+            assert owner_call('download', b'install', owner)[0] == 202
+            assert download_state('refreshing')['progress'] == 100
+            assert game('refresh') == 'refreshed'
+            assert download_state('done')['name'] == 'Fixture'
+            assert owner_call('download', b'cancel', owner)[0] == 202
+            active = download_state('downloading')
+            assert owner_call('cancelDownload', {'id': active['id']}, owner)[0] == 200
+            assert download_state('cancelled')['id'] == active['id']
 
             if dart:
                 dart_invitation = game('pair')
@@ -171,15 +196,16 @@ def main():
     root = Path(__file__).resolve().parent.parent
     extension = '.exe' if sys.platform == 'win32' else ''
     with tempfile.TemporaryDirectory(prefix='usce-local-room-') as output:
-        for name in ('local_song_requests_test', 'local_player_room_fixture'):
+        for name in ('local_song_requests_test', 'local_player_room_fixture', 'local_song_helper_fixture'):
             subprocess.run([args.fpc, '-Cr', '-Co', '-Fu' + str(root / 'src/base'),
                             '-FU' + output, '-FE' + output, str(root / 'tools/tests' / (name + '.pas'))],
                            check=True, timeout=60)
         subprocess.run([str(Path(output) / ('local_song_requests_test' + extension))], check=True, timeout=15)
         run_room(Path(output) / ('local_player_room_fixture' + extension), args.library.resolve(),
-                 Path(output) / 'state' / 'owner.json', args.dart, root / 'mobile')
+                 Path(output) / 'state' / 'owner.json', Path(output) / ('local_song_helper_fixture' + extension),
+                 args.dart, root / 'mobile')
         print('Local player room: guest voting, pinned TLS, local owner confirmation, approved start, '
-              'catalog refresh and shutdown passed')
+              'download worker, catalog refresh and shutdown passed')
 
 
 if __name__ == '__main__':

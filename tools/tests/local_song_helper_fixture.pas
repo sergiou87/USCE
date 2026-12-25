@@ -1,0 +1,36 @@
+program LocalSongHelperFixture;
+
+{$MODE Delphi}
+{$H+}
+
+uses Classes, SysUtils;
+
+var
+  Upload: TStringList;
+  Deadline: QWord;
+begin
+  if (ParamCount <> 6) or (ParamStr(1) <> '--folder') or not DirectoryExists(ParamStr(2)) or
+    (ParamStr(3) <> '--torrent') or (ParamStr(5) <> '--cancel') then Halt(1);
+  Upload := TStringList.Create;
+  try
+    Upload.LoadFromFile(ParamStr(4));
+    if Upload.Count <> 1 then Halt(1);
+    WriteLn('{"state":"downloading","progress":25,"name":"Fixture"}');
+    Flush(Output);
+    if Upload[0] = 'install' then
+      WriteLn('{"state":"done","progress":100}')
+    else if Upload[0] = 'cancel' then
+    begin
+      Deadline := GetTickCount64 + 4000;
+      while not FileExists(ParamStr(6)) do
+      begin
+        if GetTickCount64 >= Deadline then Halt(1);
+        Sleep(10);
+      end;
+      WriteLn('{"state":"cancelled"}');
+    end
+    else Halt(1);
+  finally
+    Upload.Free;
+  end;
+end.

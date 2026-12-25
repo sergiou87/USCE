@@ -158,6 +158,7 @@ uses
   URemoteSongLibrary in 'base\URemoteSongLibrary.pas',
   ULocalHTTP         in 'base\ULocalHTTP.pas',
   ULocalOwnerAccess  in 'base\ULocalOwnerAccess.pas',
+  ULocalSongJobs     in 'base\ULocalSongJobs.pas',
   ULocalSongRequests in 'base\ULocalSongRequests.pas',
   ULocalPlayerRoom   in 'base\ULocalPlayerRoom.pas',
   URemoteSongSnapshot in 'base\URemoteSongSnapshot.pas',

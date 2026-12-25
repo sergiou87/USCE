@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+
+import 'server.dart' show DownloadJob;
 
 class OwnerApiException implements Exception {
   const OwnerApiException(this.code);
@@ -61,17 +64,24 @@ class OwnerApi {
   Future<Map<String, dynamic>> _post(
     String route, [
     Map<String, Object> values = const {},
-  ]) async {
+  ]) => _send(route, 'application/json', utf8.encode(jsonEncode(values)));
+
+  Future<Map<String, dynamic>> _send(
+    String route,
+    String contentType,
+    List<int> bytes,
+  ) async {
     final request = await _client
         .postUrl(address.replace(path: '/api/v1/owner/$route'))
         .timeout(_timeout);
     request.followRedirects = false;
-    request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+    request.headers.set(HttpHeaders.contentTypeHeader, contentType);
+    request.contentLength = bytes.length;
     final session = token;
     if (session != null) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $session');
     }
-    request.write(jsonEncode(values));
+    request.add(bytes);
     final response = await request.close().timeout(_timeout);
     final text = await response
         .transform(utf8.decoder)
@@ -106,6 +116,22 @@ class OwnerApi {
 
   Future<void> move(int id, int direction) async =>
       _post('move', {'id': id, 'direction': direction});
+
+  Future<({bool available, List<DownloadJob> jobs})> downloads() async {
+    final data = await _post('downloads');
+    return (
+      available: data['available'] as bool,
+      jobs: (data['jobs'] as List<dynamic>)
+          .map((job) => DownloadJob.fromJson(job as Map<String, dynamic>))
+          .toList(growable: false),
+    );
+  }
+
+  Future<void> download(Uint8List torrent) async =>
+      _send('download', 'application/x-bittorrent', torrent);
+
+  Future<void> cancelDownload(String id) async =>
+      _post('cancelDownload', {'id': id});
 
   Future<void> start(int id) => _command('start', {'id': id});
 

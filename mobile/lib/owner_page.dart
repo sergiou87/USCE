@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'owner_api.dart';
+import 'owner_downloads.dart';
 
 class OwnerPage extends StatefulWidget {
   const OwnerPage({super.key, required this.legacyFinder});
@@ -318,6 +319,17 @@ class _OwnerPageState extends State<OwnerPage> {
                         ? null
                         : () => _mutate((api) => api.start(approved.first.id)),
                     child: const Text('Start next song'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _working
+                        ? null
+                        : () => Navigator.push<void>(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => OwnerDownloadsPage(api: _api!),
+                            ),
+                          ),
+                    child: const Text('Song downloads'),
                   ),
                   const SizedBox(height: 20),
                   Text(

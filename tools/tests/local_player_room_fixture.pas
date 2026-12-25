@@ -15,7 +15,8 @@ var
   Deadline: QWord;
   Command: TLocalOwnerCommand;
 begin
-  Room := TLocalPlayerRoom.Create(ParamStr(1), '127.0.0.1', 0, 'room HTML', 'room JS', 'room CSS', ParamStr(2));
+  Room := TLocalPlayerRoom.Create(ParamStr(1), '127.0.0.1', 0, 'room HTML', 'room JS', 'room CSS',
+    ParamStr(2), ParamStr(3), ParamStr(4));
   try
     Songs := TJSONArray.Create;
     try
@@ -37,6 +38,12 @@ begin
     begin
       ReadLn(Line);
       if Line = 'pair' then WriteLn(Room.BeginOwnerPairing)
+      else if Line = 'refresh' then
+      begin
+        if not Room.NeedsLibraryRefresh then raise Exception.Create('No install to refresh');
+        Room.CatalogRefreshed;
+        WriteLn('refreshed');
+      end
       else if Line = 'confirm' then
       begin
         if not Room.TakeOwnerPairingPrompt then raise Exception.Create('No pairing prompt');

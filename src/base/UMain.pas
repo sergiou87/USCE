@@ -91,6 +91,7 @@ uses
   UJoystick,
   ULanguage,
   ULog,
+  UPath,
   UPathUtils,
   UPlaylist,
   UMusic,
@@ -158,6 +159,8 @@ var
   LocalPairingQR: Boolean;
   LocalRoomStopping: Boolean;
   LocalRoomPlayingTitle, LocalRoomPlayingArtist: UTF8String;
+  LocalRoomRefreshRequested: Boolean;
+  LocalRoomRefreshAfter: QWord;
   LastRemoteCommandTick: cardinal = 0;
   BridgeSession: cardinal = 0;
   BridgeActive: boolean = false;
@@ -314,7 +317,7 @@ end;
 
 procedure StartLocalPlayerRoom;
 var
-  Assets, LibraryPath, Address: string;
+  Assets, LibraryPath, Address, HelperPath, SongFolder: string;
   IPAddress: in_addr;
   Page, Script, Styles: RawByteString;
 
@@ -346,6 +349,18 @@ begin
   {$IFDEF DARWIN}LibraryPath := 'libusce-phone-audio.dylib';{$ENDIF}
   {$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN)}LibraryPath := 'libusce-phone-audio.so';{$ENDIF}
   LibraryPath := ExtractFilePath(ExpandFileName(ParamStr(0))) + LibraryPath;
+  HelperPath := GetEnvironmentVariable('USCE_SONG_HELPER');
+  if HelperPath = '' then
+  begin
+    HelperPath := ExtractFilePath(LibraryPath) + 'usce-song-helper';
+    {$IFDEF MSWINDOWS}HelperPath := HelperPath + '.exe';{$ENDIF}
+  end;
+  SongFolder := '';
+  if not Params.Song.IsSet and (SongPaths.Count > 0) then
+  begin
+    if Params.SongPath.IsSet then SongFolder := Params.SongPath.GetAbsolutePath.ToNative
+    else SongFolder := Platform.GetGameUserPath.Append('songs').GetAbsolutePath.ToNative;
+  end;
   Assets := IncludeTrailingPathDelimiter(ResourcesPath.Append('local-remote').ToNative);
   try
     Page := ReadAsset('index.html');
@@ -353,8 +368,10 @@ begin
     Styles := ReadAsset('room.css');
     LocalRoomStatusReported := False;
     LocalRoomLibraryRevision := High(QWord);
+    LocalRoomRefreshRequested := False;
+    LocalRoomRefreshAfter := 0;
     LocalPlayerRoom := TLocalPlayerRoom.Create(LibraryPath, Address, 8765, Page, Script, Styles,
-      IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json');
+      IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json', HelperPath, SongFolder);
   except
     on E: Exception do Log.LogError(E.Message, 'Local Remote');
   end;
@@ -501,9 +518,20 @@ begin
       end;
       LocalPlayerRoom.PublishSongs(Catalog);
       LocalRoomLibraryRevision := Songs.LibraryRevision;
+      if LocalRoomRefreshRequested then
+      begin
+        LocalPlayerRoom.CatalogRefreshed;
+        LocalRoomRefreshRequested := False;
+      end;
     finally
       Catalog.Free;
     end;
+  end;
+  if LocalPlayerRoom.NeedsLibraryRefresh and not LibraryLockdown.Active and not Songs.Processing and
+    (GetTickCount64 >= LocalRoomRefreshAfter) then
+  begin
+    LocalRoomRefreshRequested := Songs.RequestRefresh;
+    LocalRoomRefreshAfter := GetTickCount64 + 5000;
   end;
   PlayingTitle := '';
   PlayingArtist := '';

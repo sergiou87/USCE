@@ -6,7 +6,7 @@ unit ULocalPlayerRoom;
 interface
 
 uses Classes, SysUtils, fpjson, ULocalHTTP, ULocalOwnerAccess, ULocalSongRequests,
-  URemoteControl, URemoteSongSnapshot;
+  ULocalSongJobs, URemoteControl, URemoteSongSnapshot;
 
 type
   TLocalOwnerCommand = record
@@ -21,6 +21,7 @@ type
     FStopEvent: PRTLEvent;
     FHTTP: TLocalHTTP;
     FOwner: TLocalOwnerAccess;
+    FJobs: TLocalSongJobs;
     FSongs: TRemoteSongSnapshot;
     FSongTitles, FPlayerTokens: TStringList;
     FRequests: TLocalSongRequests;
@@ -35,6 +36,7 @@ type
     FRevokeRequested, FRevoking: Boolean;
     procedure Route(Request, Response: Pointer; Owner: Boolean);
     procedure RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
+    procedure UploadTorrent(Request, Response: Pointer);
     procedure Reply(Response: Pointer; Status: Integer; const ContentType, Text: string);
     procedure ReplyJSON(Response: Pointer; Status: Integer; Data: TJSONData);
     procedure Fail(Response: Pointer; Status: Integer; const Reason: string);
@@ -44,7 +46,8 @@ type
     procedure Execute; override;
   public
     constructor Create(const LibraryPath, Address: string; Port: Word;
-      const Page, Script, Styles: string; const OwnerStatePath: string = '');
+      const Page, Script, Styles: string; const OwnerStatePath: string = '';
+      const HelperPath: string = ''; const SongFolder: string = '');
     destructor Destroy; override;
     procedure RequestStop;
     procedure PublishSongs(Songs: TJSONArray);
@@ -58,6 +61,8 @@ type
     procedure RevokeOwner;
     function TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
     procedure FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
+    function NeedsLibraryRefresh: Boolean;
+    procedure CatalogRefreshed;
   end;
 
 implementation
@@ -112,13 +117,14 @@ begin
 end;
 
 constructor TLocalPlayerRoom.Create(const LibraryPath, Address: string; Port: Word;
-  const Page, Script, Styles: string; const OwnerStatePath: string);
+  const Page, Script, Styles, OwnerStatePath, HelperPath, SongFolder: string);
 begin
   inherited Create(True);
   InitCriticalSection(FLock);
   FStopEvent := RTLEventCreate;
   FHTTP := TLocalHTTP.Create;
   if OwnerStatePath <> '' then FOwner := TLocalOwnerAccess.Create(FHTTP, OwnerStatePath);
+  if HelperPath <> '' then FJobs := TLocalSongJobs.Create(HelperPath, SongFolder);
   FSongs := TRemoteSongSnapshot.Create;
   FSongTitles := TStringList.Create;
   FSongTitles.CaseSensitive := True;
@@ -140,6 +146,7 @@ destructor TLocalPlayerRoom.Destroy;
 begin
   RequestStop;
   WaitFor;
+  FJobs.Free;
   FRequests.Free;
   FPlayerTokens.Free;
   FSongTitles.Free;
@@ -149,6 +156,16 @@ begin
   RTLEventDestroy(FStopEvent);
   DoneCriticalSection(FLock);
   inherited;
+end;
+
+function TLocalPlayerRoom.NeedsLibraryRefresh: Boolean;
+begin
+  Result := Assigned(FJobs) and FJobs.NeedsRefresh;
+end;
+
+procedure TLocalPlayerRoom.CatalogRefreshed;
+begin
+  if Assigned(FJobs) then FJobs.CatalogRefreshed;
 end;
 
 procedure TLocalPlayerRoom.RequestStop;
@@ -483,6 +500,21 @@ begin
     Fail(Response, 401, 'owner_pairing_required');
     Exit;
   end;
+  if Path = APIRoot + 'owner/downloads' then
+  begin
+    if FJobs <> nil then
+      ReplyJSON(Response, 200, TJSONObject.Create(['available', FJobs.Available, 'jobs', FJobs.Snapshot]))
+    else
+      ReplyJSON(Response, 200, TJSONObject.Create(['available', False, 'jobs', TJSONArray.Create]));
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/cancelDownload' then
+  begin
+    if Assigned(FJobs) and FJobs.Cancel(Args.Get('id', '')) then
+      ReplyJSON(Response, 200, TJSONObject.Create(['state', 'cancelling']))
+    else Fail(Response, 409, 'download_unavailable');
+    Exit;
+  end;
   if Path = APIRoot + 'owner/room' then
   begin
     ReplyJSON(Response, 200, RoomSnapshot);
@@ -575,6 +607,42 @@ begin
   ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(FCommandId)]));
 end;
 
+procedure TLocalPlayerRoom.UploadTorrent(Request, Response: Pointer);
+var
+  Bearer, Error: string;
+  Torrent: RawByteString;
+  Data: PAnsiChar;
+  Size: Cardinal;
+begin
+  if string(FHTTP.Header(Request, 'Content-Type')) <> 'application/x-bittorrent' then
+  begin
+    Fail(Response, 415, 'torrent_required');
+    Exit;
+  end;
+  Data := FHTTP.Body(Request, Size);
+  if (Size = 0) or (Size > 2 * 1024 * 1024) then
+  begin
+    Fail(Response, 400, 'invalid_torrent_size');
+    Exit;
+  end;
+  Bearer := FHTTP.Header(Request, 'Authorization');
+  SetString(Torrent, Data, Size);
+  EnterCriticalSection(FLock);
+  try
+    if FRevoking or (Copy(Bearer, 1, 7) <> 'Bearer ') or not FOwner.Authorized(Copy(Bearer, 8, MaxInt)) then
+    begin
+      Fail(Response, 401, 'owner_pairing_required');
+      Exit;
+    end;
+    if not Assigned(FJobs) then Fail(Response, 503, 'download_helper_unavailable')
+    else if FJobs.Enqueue(Torrent, Error) then
+      ReplyJSON(Response, 202, TJSONObject.Create(['jobs', FJobs.Snapshot]))
+    else Fail(Response, 409, Error);
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
 procedure TLocalPlayerRoom.Route(Request, Response: Pointer; Owner: Boolean);
 var
   Path, Method, Origin, Token, CatalogKey, Text: string;
@@ -604,6 +672,11 @@ begin
   if (Origin <> '') and (Owner or (Origin <> 'http://' + FHTTP.Header(Request, 'Host'))) then
   begin
     Fail(Response, 403, 'invalid_origin');
+    Exit;
+  end;
+  if Owner and (Path = APIRoot + 'owner/download') then
+  begin
+    UploadTorrent(Request, Response);
     Exit;
   end;
   if string(FHTTP.Header(Request, 'Content-Type')) <> 'application/json' then
