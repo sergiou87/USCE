@@ -28,8 +28,9 @@ def stage(build, game, system, openssl_licenses):
         'libdatachannel source: https://github.com/paullouisageneau/libdatachannel/tree/6b1e2e620f1e37f0eafeee702eaea0043cb305fd',
         'Its libjuice, plog and usrsctp submodules are pinned by that source revision.',
         'nlohmann/json source: https://github.com/nlohmann/json/releases/tag/v3.12.0',
+        'cpp-httplib source: https://github.com/yhirose/cpp-httplib/tree/v0.72.0',
     ]
-    for component in ['libdatachannel','libjuice','plog','usrsctplib','nlohmann_json']:
+    for component in ['libdatachannel','libjuice','plog','usrsctplib','nlohmann_json','httplib']:
         directory = Path(cache.get(component + '_SOURCE_DIR', ''))
         licenses = sorted(path for path in directory.glob('*') if path.is_file() and path.name.upper().startswith(('LICENSE','COPYING')))
         if not licenses:
