@@ -13,8 +13,9 @@ var
   Port: Word;
   Code, Error, Line: string;
   Deadline: QWord;
+  Command: TLocalOwnerCommand;
 begin
-  Room := TLocalPlayerRoom.Create(ParamStr(1), '127.0.0.1', 0, 'room HTML', 'room JS', 'room CSS');
+  Room := TLocalPlayerRoom.Create(ParamStr(1), '127.0.0.1', 0, 'room HTML', 'room JS', 'room CSS', ParamStr(2));
   try
     Songs := TJSONArray.Create;
     try
@@ -35,7 +36,21 @@ begin
     while not EOF do
     begin
       ReadLn(Line);
-      if Line = 'clear' then
+      if Line = 'pair' then WriteLn(Room.BeginOwnerPairing)
+      else if Line = 'confirm' then
+      begin
+        if not Room.TakeOwnerPairingPrompt then raise Exception.Create('No pairing prompt');
+        Room.ConfirmOwnerPairing(True);
+        WriteLn('confirmed');
+      end
+      else if Line = 'start' then
+      begin
+        if not Room.TakeOwnerCommand(Command) then raise Exception.Create('Missing start command');
+        if Command.CatalogKey <> 'first' then raise Exception.Create('Wrong song identity');
+        Room.FinishOwnerCommand(Command, '');
+        WriteLn('accepted');
+      end
+      else if Line = 'clear' then
       begin
         Songs := TJSONArray.Create;
         try
@@ -44,8 +59,8 @@ begin
           Songs.Free;
         end;
         WriteLn('cleared');
-        Flush(Output);
       end;
+      Flush(Output);
     end;
   finally
     Room.Free;

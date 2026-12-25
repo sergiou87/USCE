@@ -154,6 +154,7 @@ var
   LocalPlayerRoom: TLocalPlayerRoom;
   LocalRoomLibraryRevision: QWord;
   LocalRoomStatusReported: Boolean;
+  LocalOwnerPopupOpen: Boolean;
   LastRemoteCommandTick: cardinal = 0;
   BridgeSession: cardinal = 0;
   BridgeActive: boolean = false;
@@ -348,10 +349,65 @@ begin
     Page := ReadAsset('index.html');
     Script := ReadAsset('room.js');
     Styles := ReadAsset('room.css');
-    LocalPlayerRoom := TLocalPlayerRoom.Create(LibraryPath, Address, 8765, Page, Script, Styles);
+    LocalPlayerRoom := TLocalPlayerRoom.Create(LibraryPath, Address, 8765, Page, Script, Styles,
+      IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json');
   except
     on E: Exception do Log.LogError(E.Message, 'Local Remote');
   end;
+end;
+
+procedure ConfirmLocalOwner(Approved: Boolean; Data: Pointer);
+begin
+  LocalOwnerPopupOpen := False;
+  if Assigned(LocalPlayerRoom) then LocalPlayerRoom.ConfirmOwnerPairing(Approved);
+end;
+
+procedure RevokeLocalOwner(Approved: Boolean; Data: Pointer);
+begin
+  LocalOwnerPopupOpen := False;
+  if Approved and Assigned(LocalPlayerRoom) then LocalPlayerRoom.RevokeOwner;
+end;
+
+function HandleLocalRemoteKey(Key: LongInt): Boolean;
+var
+  Link, RoomCode, Error: string;
+  Port: Word;
+begin
+  Result := False;
+  if not Assigned(LocalPlayerRoom) or ModalPopupOpen or Assigned(Display.NextScreen) or
+    (Display.CurrentScreen <> @ScreenMain) or LibraryLockdown.Active then Exit;
+  case Key of
+    SDLK_F7:
+      begin
+        LocalPlayerRoom.Status(Port, RoomCode, Error);
+        if Port = 0 then
+          ScreenPopupInfo.ShowPopup('LOCAL_REMOTE_NOT_READY')
+        else
+        begin
+          Link := 'http://' + Params.LocalRemoteAddress + ':' + IntToStr(Port) + '/#room=' + RoomCode;
+          SDL_SetClipboardText(PAnsiChar(Link));
+          ScreenPopupInfo.ShowPopup(Format(Language.Translate('LOCAL_REMOTE_ROOM_LINK'), [Link]));
+        end;
+      end;
+    SDLK_F8:
+      begin
+        Link := LocalPlayerRoom.BeginOwnerPairing;
+        if Link = '' then ScreenPopupInfo.ShowPopup('LOCAL_REMOTE_NOT_READY')
+        else
+        begin
+          SDL_SetClipboardText(PAnsiChar(Link));
+          ScreenPopupInfo.ShowPopup('LOCAL_REMOTE_PAIRING_LINK');
+        end;
+      end;
+    SDLK_F9:
+      begin
+        LocalOwnerPopupOpen := True;
+        ScreenPopupCheck.ShowPopup('LOCAL_REMOTE_REVOKE_OWNER', @RevokeLocalOwner, nil, False);
+      end;
+  else
+    Exit;
+  end;
+  Result := True;
 end;
 
 procedure UpdateLocalPlayerRoom;
@@ -363,6 +419,14 @@ var
   RoomCode, Error: string;
 begin
   if not Assigned(LocalPlayerRoom) then Exit;
+  if not LocalOwnerPopupOpen and not LibraryLockdown.Active and not ModalPopupOpen and
+    not Assigned(Display.NextScreen) and
+    ((Display.CurrentScreen = @ScreenMain) or (Display.CurrentScreen = @ScreenSong)) and
+    LocalPlayerRoom.TakeOwnerPairingPrompt then
+  begin
+    LocalOwnerPopupOpen := True;
+    ScreenPopupCheck.ShowPopup('LOCAL_REMOTE_CONFIRM_OWNER', @ConfirmLocalOwner, nil, False);
+  end;
   if LocalRoomLibraryRevision <> Songs.LibraryRevision then
   begin
     Catalog := TJSONArray.Create;
@@ -636,6 +700,7 @@ var
   end;
 begin
   if Assigned(Display.NextScreen) then Exit(false);
+  if LocalOwnerPopupOpen and Assigned(ScreenPopupCheck) and ScreenPopupCheck.Visible then Exit(false);
   if ModalPopupOpen then
   begin
     if not IsMenuRemoteControlCommand(Command) then Exit(false);
@@ -940,6 +1005,37 @@ begin
       Result := Display.ParseInput(Key, 0, true);
     if not Result then
       DoQuit;
+  end;
+end;
+
+procedure ProcessLocalOwnerCommand;
+var
+  Request: TLocalOwnerCommand;
+  I: Integer;
+  Reason: string;
+begin
+  if not Assigned(LocalPlayerRoom) or not LocalPlayerRoom.TakeOwnerCommand(Request) then Exit;
+  Reason := 'game_unavailable';
+  try
+    if LibraryLockdown.Active then Exit;
+    if Request.Command <> rccContinuousStart then
+    begin
+      if DispatchRemoteCommand(Request.Command, '', -1, -1) then Reason := '';
+      Exit;
+    end;
+    Reason := 'song_unavailable';
+    for I := 0 to High(CatSongs.Song) do
+      if Assigned(CatSongs.Song[I]) and not CatSongs.Song[I].Main and
+        (RemoteCatalogKey(CatSongs.Song[I]) = Request.CatalogKey) then
+      begin
+        Reason := 'game_unavailable';
+        if DispatchRemoteCommand(rccContinuousStart,
+          '{"songIds":[' + IntToStr(I) + '],"playerSetupSeconds":-1,"resultSeconds":-1,"highScoreSeconds":-1}',
+          -1, -1) then Reason := '';
+        Exit;
+      end;
+  finally
+    LocalPlayerRoom.FinishOwnerCommand(Request, Reason);
   end;
 end;
 
@@ -1260,6 +1356,7 @@ begin
       RemoteBridgeIPC.RefreshRemoteInputs;
       ProcessRemoteCommandQueue;
       UpdateLocalPlayerRoom;
+      ProcessLocalOwnerCommand;
 
       // display
       Done := not Display.Draw;
@@ -1501,8 +1598,11 @@ begin
           //if (Event.key.keysym.unicode in [1 .. 26]) then
           //  Event.key.keysym.unicode := Ord('A') + Event.key.keysym.unicode - 1;
 
-          if (Event.type_ = SDL_KEYDOWN) and IsSystemShortcut(Event.key.keysym.sym) then
-            Continue;
+           if (Event.type_ = SDL_KEYDOWN) and IsSystemShortcut(Event.key.keysym.sym) then
+             Continue;
+
+           if (Event.type_ = SDL_KEYDOWN) and (Event.key._repeat = 0) and
+              HandleLocalRemoteKey(Event.key.keysym.sym) then Continue;
 
           // A held confirm/back key must not also act on the next screen or popup.
           if (Event.type_ = SDL_KEYDOWN) and (Event.key._repeat <> 0) and

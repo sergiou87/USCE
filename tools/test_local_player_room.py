@@ -2,14 +2,17 @@
 """Run the local request and browser API fixtures against the staged native ABI."""
 
 import argparse
+import hashlib
 import http.client
 import json
 from pathlib import Path
 import queue
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+import urllib.parse
 
 
 def read_line(stream):
@@ -18,11 +21,16 @@ def read_line(stream):
     return lines.get(timeout=8).strip()
 
 
-def run_room(fixture, library):
-    with subprocess.Popen([str(fixture), str(library)], stdin=subprocess.PIPE,
+def run_room(fixture, library, state):
+    with subprocess.Popen([str(fixture), str(library), str(state)], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as process:
         try:
             port, code = read_line(process.stdout).split()
+
+            def game(command):
+                process.stdin.write(command + '\n')
+                process.stdin.flush()
+                return read_line(process.stdout)
 
             def call(route, data=None, token=None, origin=None):
                 connection = http.client.HTTPConnection('127.0.0.1', int(port), timeout=3)
@@ -67,9 +75,54 @@ def run_room(fixture, library):
             item = call('room', {}, player)[1]['requests'][0]
             assert item['votes'] == 2 and not item['approved'] and item['available']
 
-            process.stdin.write('clear\n')
-            process.stdin.flush()
-            assert read_line(process.stdout) == 'cleared'
+            invitation = None
+            for _ in range(4):
+                invitation = urllib.parse.urlparse(game('pair'))
+                if invitation.port:
+                    break
+            assert invitation.port and invitation.scheme == 'https'
+            fields = urllib.parse.parse_qs(invitation.fragment)
+
+            def owner_call(route, data, token=None):
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                connection = http.client.HTTPSConnection('127.0.0.1', invitation.port,
+                                                            timeout=3, context=context)
+                try:
+                    connection.connect()
+                    fingerprint = hashlib.sha256(connection.sock.getpeercert(binary_form=True)).hexdigest()
+                    assert fingerprint == fields['pin'][0]
+                    headers = {'Content-Type': 'application/json'}
+                    if token:
+                        headers['Authorization'] = 'Bearer ' + token
+                    connection.request('POST', '/api/v1/owner/' + route, json.dumps(data), headers)
+                    response = connection.getresponse()
+                    return response.status, json.loads(response.read())
+                finally:
+                    connection.close()
+
+            assert owner_call('room', {}, player)[0] == 401
+            assert owner_call('pair', {'code': code})[0] == 403
+            status, claim = owner_call('pair', {'code': fields['code'][0]})
+            assert status == 202
+            assert owner_call('complete', claim) == (202, {'status': 'awaiting_confirmation'})
+            assert game('confirm') == 'confirmed'
+            status, paired = owner_call('complete', claim)
+            assert status == 200
+            owner = paired['token']
+            assert owner_call('complete', claim)[0] == 403
+            assert owner_call('start', request, owner)[0] == 409
+            assert owner_call('approve', request, owner)[1]['requests'][0]['approved']
+            status, command = owner_call('start', request, owner)
+            assert status == 202
+            assert game('start') == 'accepted'
+            assert owner_call('command', command, owner) == (200, {'status': 'accepted'})
+            assert call('room', {}, player)[1]['requests'] == []
+            assert owner not in state.read_text(encoding='utf-8')
+            assert call('request', {'catalogKey': 'first'}, player)[0] == 200
+
+            assert game('clear') == 'cleared'
             assert not call('room', {}, player)[1]['requests'][0]['available']
             assert call('catalog', {'snapshotId': catalog['snapshotId']}, player)[1]['error'] == 'snapshot_changed'
 
@@ -93,8 +146,10 @@ def main():
                             '-FU' + output, '-FE' + output, str(root / 'tools/tests' / (name + '.pas'))],
                            check=True, timeout=60)
         subprocess.run([str(Path(output) / ('local_song_requests_test' + extension))], check=True, timeout=15)
-        run_room(Path(output) / ('local_player_room_fixture' + extension), args.library.resolve())
-        print('Local player room: HTTP join, requests, voting, catalog refresh and shutdown passed')
+        run_room(Path(output) / ('local_player_room_fixture' + extension), args.library.resolve(),
+                 Path(output) / 'state' / 'owner.json')
+        print('Local player room: guest voting, pinned TLS, local owner confirmation, approved start, '
+              'catalog refresh and shutdown passed')
 
 
 if __name__ == '__main__':

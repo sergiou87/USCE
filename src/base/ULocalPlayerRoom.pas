@@ -5,21 +5,35 @@ unit ULocalPlayerRoom;
 
 interface
 
-uses Classes, SysUtils, fpjson, ULocalHTTP, ULocalSongRequests, URemoteSongSnapshot;
+uses Classes, SysUtils, fpjson, ULocalHTTP, ULocalOwnerAccess, ULocalSongRequests,
+  URemoteControl, URemoteSongSnapshot;
 
 type
+  TLocalOwnerCommand = record
+    Id, RequestId: Cardinal;
+    Command: TRemoteControlCommand;
+    CatalogKey: UTF8String;
+  end;
+
   TLocalPlayerRoom = class(TThread)
   private
     FLock: TRTLCriticalSection;
     FStopEvent: PRTLEvent;
     FHTTP: TLocalHTTP;
+    FOwner: TLocalOwnerAccess;
     FSongs: TRemoteSongSnapshot;
     FSongTitles, FPlayerTokens: TStringList;
     FRequests: TLocalSongRequests;
     FLibraryPath, FAddress, FPage, FScript, FStyles: string;
     FRoomCode, FError: string;
-    FRequestedPort, FPort: Word;
-    procedure Route(Request, Response: Pointer);
+    FRequestedPort, FPort, FOwnerPort: Word;
+    FOwnerCommand: TLocalOwnerCommand;
+    FCommandId: Cardinal;
+    FCommandState: string;
+    FCommandDeadline: QWord;
+    FRevokeRequested, FRevoking: Boolean;
+    procedure Route(Request, Response: Pointer; Owner: Boolean);
+    procedure RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
     procedure Reply(Response: Pointer; Status: Integer; const ContentType, Text: string);
     procedure ReplyJSON(Response: Pointer; Status: Integer; Data: TJSONData);
     procedure Fail(Response: Pointer; Status: Integer; const Reason: string);
@@ -29,10 +43,16 @@ type
     procedure Execute; override;
   public
     constructor Create(const LibraryPath, Address: string; Port: Word;
-      const Page, Script, Styles: string);
+      const Page, Script, Styles: string; const OwnerStatePath: string = '');
     destructor Destroy; override;
     procedure PublishSongs(Songs: TJSONArray);
     procedure Status(out Port: Word; out RoomCode, Error: string);
+    function BeginOwnerPairing: string;
+    function TakeOwnerPairingPrompt: Boolean;
+    procedure ConfirmOwnerPairing(Approved: Boolean);
+    procedure RevokeOwner;
+    function TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
+    procedure FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
   end;
 
 implementation
@@ -46,19 +66,29 @@ const
 procedure HandleLocalHTTP(User, Request, Response: Pointer); cdecl;
 begin
   try
-    TLocalPlayerRoom(User).Route(Request, Response);
+    TLocalPlayerRoom(User).Route(Request, Response, False);
+  except
+    TLocalPlayerRoom(User).Fail(Response, 500, 'internal_error');
+  end;
+end;
+
+procedure HandleOwnerHTTP(User, Request, Response: Pointer); cdecl;
+begin
+  try
+    TLocalPlayerRoom(User).Route(Request, Response, True);
   except
     TLocalPlayerRoom(User).Fail(Response, 500, 'internal_error');
   end;
 end;
 
 constructor TLocalPlayerRoom.Create(const LibraryPath, Address: string; Port: Word;
-  const Page, Script, Styles: string);
+  const Page, Script, Styles: string; const OwnerStatePath: string);
 begin
   inherited Create(True);
   InitCriticalSection(FLock);
   FStopEvent := RTLEventCreate;
   FHTTP := TLocalHTTP.Create;
+  if OwnerStatePath <> '' then FOwner := TLocalOwnerAccess.Create(FHTTP, OwnerStatePath);
   FSongs := TRemoteSongSnapshot.Create;
   FSongTitles := TStringList.Create;
   FSongTitles.CaseSensitive := True;
@@ -85,6 +115,7 @@ begin
   FPlayerTokens.Free;
   FSongTitles.Free;
   FSongs.Free;
+  FOwner.Free;
   FHTTP.Free;
   RTLEventDestroy(FStopEvent);
   DoneCriticalSection(FLock);
@@ -93,7 +124,9 @@ end;
 
 procedure TLocalPlayerRoom.Execute;
 var
-  Server: Pointer;
+  Server, OwnerServer: Pointer;
+  Port: Word;
+  Pem: string;
 begin
   if not FHTTP.Load(FLibraryPath) then
   begin
@@ -114,6 +147,7 @@ begin
     SetError('bind_failed');
     Exit;
   end;
+  OwnerServer := nil;
   try
     EnterCriticalSection(FLock);
     try
@@ -121,8 +155,54 @@ begin
     finally
       LeaveCriticalSection(FLock);
     end;
-    RTLEventWaitFor(FStopEvent);
+    if Assigned(FOwner) then
+    begin
+      try
+        if not FOwner.Load then SetError('owner_state_unavailable')
+        else if not Terminated then
+        begin
+          Port := FRequestedPort;
+          if Port <> 0 then Inc(Port);
+          Pem := FOwner.Pem;
+          OwnerServer := FHTTP.Start(PAnsiChar(FAddress), Port, PAnsiChar(Pem), PAnsiChar(Pem),
+            HandleOwnerHTTP, Self);
+          if OwnerServer = nil then SetError('owner_bind_failed')
+          else
+          begin
+            EnterCriticalSection(FLock);
+            try
+              FOwnerPort := FHTTP.Port(OwnerServer);
+            finally
+              LeaveCriticalSection(FLock);
+            end;
+          end;
+        end;
+      except
+        SetError('owner_state_unavailable');
+      end;
+    end;
+    while not Terminated do
+    begin
+      RTLEventWaitFor(FStopEvent);
+      if Terminated then Break;
+      EnterCriticalSection(FLock);
+      try
+        if FRevokeRequested then
+        begin
+          FRevokeRequested := False;
+          try
+            if not FOwner.Revoke then FError := 'owner_state_unavailable';
+          except
+            FError := 'owner_state_unavailable';
+          end;
+          FRevoking := False;
+        end;
+      finally
+        LeaveCriticalSection(FLock);
+      end;
+    end;
   finally
+    if OwnerServer <> nil then FHTTP.Stop(OwnerServer);
     FHTTP.Stop(Server);
   end;
 end;
@@ -132,6 +212,92 @@ begin
   EnterCriticalSection(FLock);
   try
     FError := Value;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalPlayerRoom.BeginOwnerPairing: string;
+var
+  Code: string;
+begin
+  Result := '';
+  EnterCriticalSection(FLock);
+  try
+    if (FOwnerPort = 0) or FRevoking then Exit;
+    Code := FOwner.BeginPairing;
+    if Code <> '' then
+      Result := 'https://' + FAddress + ':' + IntToStr(FOwnerPort) + '/#pin=' + FOwner.Fingerprint +
+        '&code=' + Code;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalPlayerRoom.TakeOwnerPairingPrompt: Boolean;
+begin
+  EnterCriticalSection(FLock);
+  try
+    Result := (FOwnerPort <> 0) and FOwner.TakePrompt;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+procedure TLocalPlayerRoom.ConfirmOwnerPairing(Approved: Boolean);
+begin
+  EnterCriticalSection(FLock);
+  try
+    if FOwnerPort <> 0 then FOwner.Confirm(Approved);
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+procedure TLocalPlayerRoom.RevokeOwner;
+begin
+  EnterCriticalSection(FLock);
+  try
+    if (FOwnerPort = 0) or FRevoking then Exit;
+    FRevoking := True;
+    FRevokeRequested := True;
+    if FCommandState = 'queued' then FCommandState := 'revoked';
+    RTLEventSetEvent(FStopEvent);
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalPlayerRoom.TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
+begin
+  Result := False;
+  EnterCriticalSection(FLock);
+  try
+    if FCommandState <> 'queued' then Exit;
+    if GetTickCount64 >= FCommandDeadline then
+    begin
+      FCommandState := 'expired';
+      Exit;
+    end;
+    Command := FOwnerCommand;
+    FCommandState := 'executing';
+    Result := True;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+procedure TLocalPlayerRoom.FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
+begin
+  EnterCriticalSection(FLock);
+  try
+    if (Command.Id <> FCommandId) or (FCommandState <> 'executing') then Exit;
+    if Reason = '' then
+    begin
+      if Command.RequestId <> 0 then FRequests.Remove(Command.RequestId);
+      FCommandState := 'accepted';
+    end
+    else FCommandState := Reason;
   finally
     LeaveCriticalSection(FLock);
   end;
@@ -209,7 +375,129 @@ begin
   end;
 end;
 
-procedure TLocalPlayerRoom.Route(Request, Response: Pointer);
+procedure TLocalPlayerRoom.RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
+var
+  Token, Reason: string;
+  Value: TJSONData;
+  Id: Cardinal;
+  Song: TLocalSongRequest;
+  Command: TRemoteControlCommand;
+begin
+  if FRevoking then
+  begin
+    Fail(Response, 503, 'owner_revoking');
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/pair' then
+  begin
+    Token := FOwner.Claim(Args.Get('code', ''));
+    if Token = '' then Fail(Response, 403, 'pair_code_invalid')
+    else ReplyJSON(Response, 202, TJSONObject.Create(['claim', Token]));
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/complete' then
+  begin
+    Reason := FOwner.Complete(Args.Get('claim', ''), Token);
+    if Reason = '' then
+    begin
+      if FCommandState = 'queued' then FCommandState := 'revoked';
+      ReplyJSON(Response, 200, TJSONObject.Create(['token', Token]));
+    end
+    else if Reason = 'awaiting_confirmation' then
+      ReplyJSON(Response, 202, TJSONObject.Create(['status', Reason]))
+    else Fail(Response, 403, Reason);
+    Exit;
+  end;
+  if (Copy(Bearer, 1, 7) <> 'Bearer ') or not FOwner.Authorized(Copy(Bearer, 8, MaxInt)) then
+  begin
+    Fail(Response, 401, 'owner_pairing_required');
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/room' then
+  begin
+    ReplyJSON(Response, 200, RoomSnapshot);
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/command' then
+  begin
+    if (FCommandId <> 0) and (Args.Get('id', Int64(-1)) = FCommandId) then
+      ReplyJSON(Response, 200, TJSONObject.Create(['status', FCommandState]))
+    else Fail(Response, 404, 'command_unavailable');
+    Exit;
+  end;
+  if (Path = APIRoot + 'owner/approve') or (Path = APIRoot + 'owner/dismiss') then
+  begin
+    Value := Args.Find('id');
+    if (Value = nil) or (Value.JSONType <> jtNumber) or (Value.AsFloat < 1) or
+      (Value.AsFloat > High(Cardinal)) or (Frac(Value.AsFloat) <> 0) then
+    begin
+      Fail(Response, 400, 'invalid_request_id');
+      Exit;
+    end;
+    Id := Value.AsInt64;
+    if (FOwnerCommand.RequestId = Id) and (FCommandState = 'executing') then
+      Fail(Response, 409, 'command_busy')
+    else if Path = APIRoot + 'owner/approve' then
+    begin
+      if FRequests.Approve(Id) then ReplyJSON(Response, 200, RoomSnapshot)
+      else Fail(Response, 404, 'request_unavailable');
+    end
+    else if FRequests.Remove(Id) then
+    begin
+      if (FOwnerCommand.RequestId = Id) and (FCommandState = 'queued') then
+        FCommandState := 'cancelled';
+      ReplyJSON(Response, 200, RoomSnapshot);
+    end
+    else Fail(Response, 404, 'request_unavailable');
+    Exit;
+  end;
+  Song := Default(TLocalSongRequest);
+  if Path = APIRoot + 'owner/start' then
+  begin
+    if not FRequests.NextApproved(Song) or (FSongTitles.IndexOfName(Song.CatalogKey) < 0) then
+    begin
+      Fail(Response, 409, 'no_available_approved_song');
+      Exit;
+    end;
+    if Args.Get('id', Int64(-1)) <> Song.Id then
+    begin
+      Fail(Response, 409, 'queue_changed');
+      Exit;
+    end;
+    Command := rccContinuousStart;
+  end
+  else if Path = APIRoot + 'owner/control' then
+  begin
+    if not TryParseRemoteControlCommand(Args.Get('command', ''), Command) or
+      not (IsMenuRemoteControlCommand(Command) or
+        (Command in [rccGamePause, rccGameResume, rccContinuousSkip])) then
+    begin
+      Fail(Response, 400, 'invalid_command');
+      Exit;
+    end;
+  end
+  else
+  begin
+    Fail(Response, 404, 'not_found');
+    Exit;
+  end;
+  if (FCommandState = 'queued') or (FCommandState = 'executing') or
+     (FCommandId = High(Cardinal)) then
+  begin
+    Fail(Response, 409, 'command_busy');
+    Exit;
+  end;
+  Inc(FCommandId);
+  FOwnerCommand.Id := FCommandId;
+  FOwnerCommand.RequestId := Song.Id;
+  FOwnerCommand.CatalogKey := Song.CatalogKey;
+  FOwnerCommand.Command := Command;
+  FCommandDeadline := GetTickCount64 + 1000;
+  FCommandState := 'queued';
+  ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(FCommandId)]));
+end;
+
+procedure TLocalPlayerRoom.Route(Request, Response: Pointer; Owner: Boolean);
 var
   Path, Method, Origin, Token, CatalogKey, Text: string;
   Bytes: PAnsiChar;
@@ -221,7 +509,7 @@ var
 begin
   Path := FHTTP.Path(Request);
   Method := FHTTP.Method(Request);
-  if Method = 'GET' then
+  if not Owner and (Method = 'GET') then
   begin
     if Path = '/' then begin Reply(Response, 200, 'text/html; charset=utf-8', FPage); Exit; end;
     if Path = '/room.js' then begin Reply(Response, 200, 'text/javascript; charset=utf-8', FScript); Exit; end;
@@ -235,7 +523,7 @@ begin
   // The browser never sends a cookie for API authority. No cross-origin client
   // can read the room or make a privileged request using a user's session.
   Origin := FHTTP.Header(Request, 'Origin');
-  if (Origin <> '') and (Origin <> 'http://' + FHTTP.Header(Request, 'Host')) then
+  if (Origin <> '') and (Owner or (Origin <> 'http://' + FHTTP.Header(Request, 'Host'))) then
   begin
     Fail(Response, 403, 'invalid_origin');
     Exit;
@@ -267,6 +555,11 @@ begin
     Args := TJSONObject(Data);
     EnterCriticalSection(FLock);
     try
+      if Owner then
+      begin
+        RouteOwner(Path, FHTTP.Header(Request, 'Authorization'), Args, Response);
+        Exit;
+      end;
       if Path = APIRoot + 'join' then
       begin
         if Args.Get('code', '') <> FRoomCode then Fail(Response, 403, 'room_code_invalid')
