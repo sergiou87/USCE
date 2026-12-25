@@ -83,13 +83,16 @@ def read_torrent(lt, torrent):
     return params, paths
 
 
-def transfer(lt, params, temporary, stop, name):
+def transfer(lt, params, temporary, stop, name, *, session=None, connect_peer=None):
     settings = {'enable_upnp': False, 'enable_natpmp': False, 'enable_lsd': False,
                 'ssrf_mitigation': True, 'no_connect_privileged_ports': True}
-    session = lt.session(settings)
+    if session is None:
+        session = lt.session(settings)
     params.save_path = str(temporary)
     handle = session.add_torrent(params)
     try:
+        if connect_peer is not None:
+            handle.connect_peer(connect_peer)
         last_progress = -1
         deadline = monotonic() + 300
         while True:
@@ -192,6 +195,10 @@ def main():
     parser.add_argument('--revision')
     parser.add_argument('--root', action='append', type=Path, default=[])
     parser.add_argument('--cancel', type=Path, required=True)
+    if sys.argv[1:] == ['--check-runtime']:
+        import libtorrent
+        print(f'libtorrent {libtorrent.version}')
+        return 0
     args = parser.parse_args()
     try:
         if args.trash and args.revision and args.root:

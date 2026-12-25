@@ -16,6 +16,8 @@
 
 ; Delete remaining files
  Delete "$INSTDIR\${exe}.exe"
+ Delete "$INSTDIR\usce-song-helper.exe"
+ Delete "$INSTDIR\runtime\usce-song-helper-notices.txt"
  Delete "$INSTDIR\${exeupdate}.exe"
  Delete "$INSTDIR\ScoreConverter.exe"
  Delete "$INSTDIR\ChangeLog.GERMAN.txt"

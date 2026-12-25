@@ -505,7 +505,15 @@ task_usce() {
 	cmake --build build/phone-audio --parallel 3
 	ctest --test-dir build/phone-audio --output-on-failure
 	python3 tools/test_native_relay.py
+	python3 tools/test_local_player_room.py --library build/phone-audio/libusce-phone-audio.so
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/local-remote -v
 	python3 tools/stage-phone-audio.py --platform linux --openssl-license /usr/share/doc/libssl-dev/copyright --openssl-license /usr/share/common-licenses/Apache-2.0
+	if [ -n "${USCE_RELEASE_VERSION:-}" ]; then
+		will_install_python3_module
+		python3 -m pip install -r tools/local-remote/requirements.txt
+		python3 tools/local-remote/install-wheel.py
+		python3 tools/local-remote/build-helper.py --output game --notices-dir game/runtime
+	fi
 	bash ./autogen.sh
 	./configure --prefix=/usr PKG_CONFIG_PATH="$PKG_CONFIG_PATH" CMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH" CC="$CC" CXX="$CXX" --enable-debug --without-portaudio --with-libprojectM
 	sleep 1

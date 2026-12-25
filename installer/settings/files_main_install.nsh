@@ -209,6 +209,7 @@ File /r /x .git /x .gitignore ..\game\visuals
 SetOutPath "$INSTDIR\runtime"
 File ..\game\runtime\native-licenses.txt
 File ..\game\runtime\phone-audio.json
+File /nonfatal ..\game\runtime\usce-song-helper-notices.txt
 SetOutPath "$INSTDIR"
 File /r /x .git /x .gitignore ..\game\avatars
 
@@ -225,6 +226,7 @@ File .\dependencies\documents\thirdparty\*
 File .\dependencies\documents\documentation.pdf
 
 File ..\game\${exe}.exe
+File /nonfatal ..\game\usce-song-helper.exe
 File .\dist\${exeupdate}.exe
 
 ; Covers dir:

@@ -248,7 +248,10 @@ install-exec:
 	@for lib in "$(USCE_GAME_DIR)/usce-phone-audio.dll" "$(USCE_GAME_DIR)/libusce-phone-audio.so" "$(USCE_GAME_DIR)/libusce-phone-audio.dylib"; do \
 	  if test -f "$$lib"; then $(INSTALL_PROGRAM) "$$lib" "$(DESTDIR)$(bindir)"; fi; \
 	done
-	@for file in native-licenses.txt phone-audio.json; do \
+	@if test -f "$(USCE_GAME_DIR)/usce-song-helper"; then \
+	  $(INSTALL_PROGRAM) "$(USCE_GAME_DIR)/usce-song-helper" "$(DESTDIR)$(bindir)"; \
+	fi
+	@for file in native-licenses.txt phone-audio.json usce-song-helper-notices.txt; do \
 	  if test -f "$(USCE_GAME_DIR)/runtime/$$file"; then \
 	    $(MKDIR) "$(DESTDIR)$(INSTALL_DATADIR)/runtime"; \
 	    $(INSTALL_DATA) "$(USCE_GAME_DIR)/runtime/$$file" "$(DESTDIR)$(INSTALL_DATADIR)/runtime"; \
@@ -348,6 +351,8 @@ endif
 .PHONY: uninstall-exec
 uninstall-exec:
 	$(RM) "$(DESTDIR)$(bindir)/$(USCE_BIN_NAME)"
+	$(RM) "$(DESTDIR)$(bindir)/usce-song-helper"
+	$(RM) "$(DESTDIR)$(INSTALL_DATADIR)/runtime/usce-song-helper-notices.txt"
 
 #################################################
 # Debian package
