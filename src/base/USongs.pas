@@ -224,7 +224,7 @@ begin
     if ((FileInfo.Attr and faDirectory) <> 0) and
        (not FileName.Equals('.')) and
        (not FileName.Equals('..')) and
-       (not FileName.Equals('')) then
+       (not FileName.Equals('')) and not IsPrivateLibraryDirectory(FileName) then
     begin
       Log.LogDebug('Recursing: ' + StartDir.Append(FileName).ToWide, 'TSongs.FindFilesByExtension');
       SubDirs := CollectDirectories(StartDir.Append(FileName), true, Owner);

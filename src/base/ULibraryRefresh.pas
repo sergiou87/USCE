@@ -20,9 +20,16 @@ type
     function Covers(const Name: IPath): boolean;
     class function Key(const Name: IPath): string; static;
   end;
+function IsPrivateLibraryDirectory(const Name: IPath): Boolean;
 implementation
 uses SysUtils, UFilesystem, ULog, UUnicodeUtils,
   {$IFDEF MSWINDOWS}Windows{$ELSE}BaseUnix{$ENDIF};
+
+function IsPrivateLibraryDirectory(const Name: IPath): Boolean;
+begin
+  Result := Name.Equals('.ultrastar-staging', True) or Name.Equals('.ultrastar-trash', True);
+end;
+
 procedure ClearSearchError;
 begin
   {$IFDEF MSWINDOWS}SetLastError(0);{$ELSE}fpSetErrno(0);{$ENDIF}
@@ -148,7 +155,7 @@ begin
     while (Code = 0) and not Terminated do
     begin
       Entry := Path(Search.Name);
-      if not Entry.Equals('.') and not Entry.Equals('..') then
+      if not Entry.Equals('.') and not Entry.Equals('..') and not IsPrivateLibraryDirectory(Entry) then
       begin
         Child := Name.Append(Entry);
         if (Search.Attr and faSymLink) <> 0 then
@@ -171,10 +178,20 @@ begin
   end;
 end;
 procedure TLibraryRefresh.Execute;
-var I: integer;
+var I: integer; Component: IPath; PrivateRoot: Boolean;
 begin
   try
-    for I := 0 to High(Roots) do Scan(Roots[I]);
+    for I := 0 to High(Roots) do
+    begin
+      PrivateRoot := False;
+      for Component in Roots[I].SplitDirs do
+        if IsPrivateLibraryDirectory(Component) then
+        begin
+          PrivateRoot := True;
+          Break;
+        end;
+      if not PrivateRoot then Scan(Roots[I]);
+    end;
   except
     on E: Exception do
     begin
