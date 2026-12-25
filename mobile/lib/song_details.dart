@@ -1,0 +1,119 @@
+// Keep compatibility with Flutter releases that ship Material in the SDK.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+class SongDetailsPage extends StatefulWidget {
+  const SongDetailsPage({
+    super.key,
+    required this.title,
+    required this.artist,
+    required this.source,
+    required this.cover,
+    this.details = '',
+    this.canInstall = false,
+    this.onDelete,
+  });
+
+  final String title;
+  final String artist;
+  final String source;
+  final Widget cover;
+  final String details;
+  final bool canInstall;
+  final Future<bool> Function()? onDelete;
+
+  @override
+  State<SongDetailsPage> createState() => _SongDetailsPageState();
+}
+
+class _SongDetailsPageState extends State<SongDetailsPage> {
+  bool _deleting = false;
+
+  Future<void> _delete(Future<bool> Function() onDelete) async {
+    setState(() => _deleting = true);
+    try {
+      final deleted = await onDelete();
+      if (mounted && deleted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final onDelete = widget.onDelete;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Detalle de la canción')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(child: widget.cover),
+                    const SizedBox(height: 24),
+                    Text(
+                      widget.source,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.title,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    if (widget.artist.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.artist,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ],
+                    if (widget.details.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        widget.details,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ],
+                    if (widget.canInstall) ...[
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.pop(context, true),
+                        icon: const Icon(Icons.download_outlined),
+                        label: const Text('Instalar en UltraStar'),
+                      ),
+                    ],
+                    if (onDelete != null) ...[
+                      const SizedBox(height: 24),
+                      OutlinedButton.icon(
+                        onPressed: _deleting ? null : () => _delete(onDelete),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text(_deleting ? 'Borrando…' : 'Borrar canción'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: theme.colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
