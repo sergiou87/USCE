@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'owner_api.dart';
+import 'room_theme.dart';
 
 class OwnerControlsPage extends StatefulWidget {
   const OwnerControlsPage({super.key, required this.api});
@@ -54,29 +55,71 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
     String command, {
     bool primary = false,
   }) {
-    final colors = Theme.of(context).colorScheme;
+    final playback = !command.startsWith('menu.');
+    final accent = playback ? roomMint : roomCoral;
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.all(3),
-        child: FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: primary
-                ? colors.primary
-                : colors.secondaryContainer,
-            foregroundColor: primary
-                ? colors.onPrimary
-                : colors.onSecondaryContainer,
-            padding: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
+        child: SizedBox.expand(
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: primary
+                  ? roomCoral
+                  : playback
+                  ? roomSurface
+                  : const Color(0xff392c4e),
+              foregroundColor: primary ? roomBackground : Colors.white,
+              side: primary ? null : const BorderSide(color: Colors.white12),
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            onPressed: () => _send(label, command),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 44,
+                    color: primary ? roomBackground : accent,
+                  ),
+                  Text(label),
+                ],
+              ),
             ),
           ),
-          onPressed: () => _send(label, command),
+        ),
+      ),
+    );
+  }
+
+  Widget _feedback() {
+    final (icon, color) = _failed
+        ? (Icons.error_outline, Theme.of(context).colorScheme.error)
+        : _sending
+        ? (Icons.more_horiz, roomMuted)
+        : (Icons.check_circle_rounded, roomMint);
+    // Status changes must never shift the buttons under a player's thumb.
+    return SizedBox(
+      height: 42,
+      child: Center(
+        child: Semantics(
+          liveRegion: true,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Column(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
-              children: [Icon(icon, size: 38), Text(label)],
+              children: [
+                Icon(icon, size: 19, color: color),
+                const SizedBox(width: 8),
+                Text(
+                  _status,
+                  style: TextStyle(fontWeight: FontWeight.w700, color: color),
+                ),
+              ],
             ),
           ),
         ),
@@ -86,7 +129,15 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Game remote')),
+    appBar: AppBar(
+      title: const Text('Game remote'),
+      actions: const [
+        Padding(
+          padding: EdgeInsets.only(right: 18),
+          child: Icon(Icons.mic_rounded, color: roomCoral),
+        ),
+      ],
+    ),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -95,22 +146,7 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: Column(
               children: [
-                SizedBox(
-                  height: 42,
-                  child: Center(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        _status,
-                        style: TextStyle(
-                          color: _failed
-                              ? Theme.of(context).colorScheme.error
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                _feedback(),
                 Expanded(
                   child: Row(
                     children: [

@@ -44,7 +44,9 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
           snapshotId: reset ? '' : _snapshot,
         );
       } on OwnerApiException catch (error) {
-        if (error.code != 'snapshot_changed' || !mounted || request != _request) {
+        if (error.code != 'snapshot_changed' ||
+            !mounted ||
+            request != _request) {
           rethrow;
         }
         restart = true;
@@ -150,6 +152,7 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
             controller: _search,
             maxLength: 96,
             decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
               labelText: 'Search by title or artist',
               counterText: '',
             ),

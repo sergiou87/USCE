@@ -12,6 +12,7 @@ import 'package:nsd/nsd.dart' show Service;
 
 import 'catalog.dart';
 import 'owner_page.dart';
+import 'room_theme.dart';
 import 'server.dart';
 import 'server_discovery.dart';
 import 'song_details.dart';
@@ -27,13 +28,7 @@ class UltraStarApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'UltraStar Owner Remote',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      colorSchemeSeed: const Color(0xffb9dc62),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-      ),
-    ),
+    theme: roomTheme(),
     home: OwnerPage(legacyFinder: (_) => const _Home()),
   );
 }

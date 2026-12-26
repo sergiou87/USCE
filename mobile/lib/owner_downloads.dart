@@ -161,14 +161,18 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
                     'Song installation is unavailable on this USCE installation.',
                   ),
                 if (_message != null) Text(_message!),
-                FilledButton(
+                FilledButton.icon(
                   onPressed: canStart ? _openCatalog : null,
-                  child: const Text('Browse UltraStar España'),
+                  icon: const Icon(Icons.travel_explore),
+                  label: const Text('Browse UltraStar España'),
                 ),
-                OutlinedButton(
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
                   onPressed: canStart ? _pick : null,
-                  child: const Text('Import .torrent'),
+                  icon: const Icon(Icons.file_open_outlined),
+                  label: const Text('Import .torrent'),
                 ),
+                const SizedBox(height: 16),
                 if (_jobs.isEmpty)
                   const ListTile(title: Text('No recent downloads.')),
                 for (final job in _jobs)
