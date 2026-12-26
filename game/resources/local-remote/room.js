@@ -20,6 +20,9 @@ let catalogSequence = 0;
 let roomSequence = 0;
 let playing;
 let view = 'songs';
+let guest;
+let gameScreen;
+let remoteSending = false;
 let source = 'installed';
 let espanaPage = 1;
 let espanaQuery = '';
@@ -51,6 +54,9 @@ const messages = {
   catalog_account_unavailable: 'This karaoke room does not have an UltraStar España catalog.',
   catalog_login_required: 'The host needs to sign in to UltraStar España first.',
   verification_required: 'UltraStar España did not complete its browser check. Try again later.',
+  permission_required: 'The owner has not granted this permission.',
+  game_unavailable: 'This action is unavailable on the current UltraStar screen.',
+  command_busy: 'Another game action is in progress. Try again in a moment.',
 };
 
 function invitedRoom() {
@@ -97,7 +103,7 @@ function showView(name) {
 
 function linkedView() {
   const name = location.hash.replace(/^#\//, '');
-  return [...views].some(button => button.dataset.view === name) ? name : 'songs';
+  return [...views].some(button => button.dataset.view === name && !button.hidden) ? name : 'songs';
 }
 
 // Back always returns to Songs, then leaves the room page.
@@ -133,6 +139,7 @@ function leaveRoom() {
   clearTimeout(roomTimer);
   clearTimeout(searchTimer);
   token = '';
+  showGuest(null);
   sessionStorage.removeItem(storageKey);
   catalogSequence++;
   clearSongs();
@@ -284,6 +291,51 @@ function drawRoom() {
   showStage();
 }
 
+function showGuest(value) {
+  guest = value;
+  find('guest-id').hidden = !guest?.id;
+  find('guest-id').textContent = guest?.id ? `Guest ${guest.id}` : '';
+  const remote = !!(guest?.controller || guest?.random);
+  find('remote-tab').hidden = !remote;
+  find('guest-controller').hidden = !guest?.controller;
+  find('guest-controller').querySelector('[data-command="continuous.skip"]').hidden = !guest?.playSong;
+  find('guest-random').hidden = !guest?.random;
+  find('guest-random').title = gameScreen === 'song_select' ? '' : 'Open the song selector in UltraStar first';
+  if (!remote && view === 'remote') openView('songs');
+  updateSongStates();
+}
+
+async function guestCommand(route, args) {
+  const session = token;
+  const { id } = await api(route, args);
+  for (let attempt = 0; attempt < 10 && token === session; attempt++) {
+    const { status: state } = await api('guestCommand', { id });
+    if (state === 'accepted') return;
+    if (state !== 'queued' && state !== 'executing') throw new Error(state);
+    await new Promise(resolve => setTimeout(resolve, 120));
+  }
+  throw new Error('command_timeout');
+}
+
+for (const button of document.querySelectorAll('[data-command]')) {
+  button.onclick = async () => {
+    if (remoteSending) return;
+    remoteSending = true;
+    button.disabled = true;
+    const feedback = find('remote-status');
+    feedback.textContent = `${button.textContent} · Sending`;
+    try {
+      await guestCommand('guestControl', { command: button.dataset.command });
+      feedback.textContent = `${button.textContent} · Accepted`;
+    } catch (error) {
+      feedback.textContent = messages[error.message] || 'Command not confirmed.';
+    } finally {
+      remoteSending = false;
+      button.disabled = false;
+    }
+  };
+}
+
 function connection(text, online = false) {
   find('connection').hidden = false;
   find('connection').classList.toggle('online', online);
@@ -298,6 +350,8 @@ async function updateRoom(route = 'room', args) {
   invitation = null;
   connection('In room', true);
   playing = data.playing;
+  gameScreen = data.screen;
+  showGuest(data.guest);
   showStage();
   if (JSON.stringify(room) !== JSON.stringify(data.requests)) {
     room = data.requests;
@@ -322,7 +376,11 @@ function updateSongStates() {
     const item = requested.get(entry.dataset.key);
     const state = entry.querySelector('.state');
     if (!state) continue;
-    entry.querySelector('button').hidden = !!item;
+    entry.querySelector('.request-song').hidden = !!item;
+    const play = entry.querySelector('.play-song');
+    play.hidden = !guest?.playSong;
+    play.disabled = gameScreen !== 'song_select';
+    play.title = play.disabled ? 'Open the song selector in UltraStar first' : '';
     state.hidden = !item;
     if (item) state.textContent = item.approved ? 'In queue' : 'Requested';
   }
@@ -420,7 +478,15 @@ function songRow(song) {
     notify('Request sent to the host', 2200);
     await updateRoom();
   });
-  entry.append(button, element('span', 'state'));
+  button.classList.add('request-song');
+  const play = actionButton('Play', song.title, async () => {
+    await guestCommand('guestPlaySong', { catalogKey: song.catalogKey });
+    notify('Song selected on UltraStar');
+  });
+  play.classList.add('play-song');
+  const actions = element('span', 'song-actions');
+  actions.append(button, element('span', 'state'), play);
+  entry.append(actions);
   return entry;
 }
 
@@ -500,10 +566,11 @@ join.onsubmit = async event => {
   button.disabled = true;
   button.textContent = 'Joining…';
   try {
-    const { token: nextToken } = await api('join', { code: find('code').value.trim().toUpperCase() });
+    const { token: nextToken, guest: joined } = await api('join', { code: find('code').value.trim().toUpperCase() });
     token = nextToken;
     sessionStorage.setItem(storageKey, token);
     enterRoom();
+    showGuest(joined);
   } catch (error) {
     showError(error);
   } finally {

@@ -7,6 +7,15 @@ request and vote for songs but cannot start playback. The owner approves and
 orders requests, starts songs, and can use the D-pad inside USCE. Use **F9** to
 revoke the paired owner from the game.
 
+The owner remote's **Random song** button highlights a song using the song
+selector's normal random shortcut. In **Settings → Guest permissions**, match
+the guest number shown in their browser and grant **Game controller**, **Play
+installed songs**, or **Suggest a random song** independently. Permissions are
+off by default and can be revoked during the room. Guest controllers cannot
+open settings or confirm host dialogs, and only guests with playback permission
+can start an installed song from the song selector. No permission authorizes
+downloads, installation, or account access.
+
 The player room and the owner app share the same three screens: **Songs** to
 find a song, **Requests** for songs waiting for approval, and **Queue** for what
 plays next. Players land on **Songs**. The owner lands on **Queue**, where the

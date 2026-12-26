@@ -9,6 +9,17 @@ uses Classes, SysUtils, fpjson, ULocalHTTP, ULocalOwnerAccess, ULocalSongRequest
   ULocalSongJobs, ULocalCatalogAccount, URemoteControl, URemoteSongSnapshot;
 
 type
+  TLocalGuestPermission = (lgpController, lgpPlaySong, lgpRandom);
+  TLocalGuestPermissions = set of TLocalGuestPermission;
+
+  TLocalGuest = class
+  public
+    Id: Integer;
+    Permissions: TLocalGuestPermissions;
+    CommandId: Cardinal;
+    CommandState: string;
+  end;
+
   TLocalOwnerCommand = record
     Id, RequestId: Cardinal;
     Command: TRemoteControlCommand;
@@ -16,6 +27,8 @@ type
     Volume: Integer;
     DeleteRevision: string;
     InvitePlayers: Boolean;
+    Guest: TLocalGuest;
+    GuestCanPlay: Boolean;
   end;
 
   TLocalPlayerRoom = class(TThread)
@@ -37,12 +50,20 @@ type
     FRequestedPort, FPort, FOwnerPort: Word;
     FOwnerCommand: TLocalOwnerCommand;
     FCommandId: Cardinal;
+    FLastOwnerCommandId: Cardinal;
+    FLastOwnerCommandState: string;
     FCommandState: string;
     FCommandDeadline: QWord;
     FFinishedOwnerCommand: TLocalOwnerCommand;
     FFinishedOwnerReason: string;
     FRevokeRequested, FRevoking: Boolean;
     FNextGuestCatalogSearch: QWord;
+    procedure SetCommandState(const State: string);
+    function QueueCommand(const Command: TLocalOwnerCommand): Cardinal;
+    procedure ClearGuestPermissions;
+    function FindGuest(const Player: string): TLocalGuest;
+    function Guests: TJSONArray;
+    procedure RouteGuestCommand(const Path, Player: string; Args: TJSONObject; Response: Pointer);
     procedure Route(Request, Response: Pointer; Owner: Boolean);
     procedure RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
     procedure UploadTorrent(Request, Response: Pointer);
@@ -89,6 +110,41 @@ uses jsonparser, Sockets, base64, ULocalRemoteDiscovery, URemoteMediaStream;
 const
   APIRoot = '/api/v1/';
   RoomCapacity = 64;
+
+function GuestPermission(Command: TRemoteControlCommand): TLocalGuestPermission;
+begin
+  if Command = rccSongRandom then Result := lgpRandom
+  else if Command = rccSongStart then Result := lgpPlaySong
+  else Result := lgpController;
+end;
+
+function GuestMayRun(Guest: TLocalGuest; Command: TRemoteControlCommand): Boolean;
+begin
+  Result := (GuestPermission(Command) in Guest.Permissions) and
+    ((Command <> rccContinuousSkip) or (lgpPlaySong in Guest.Permissions));
+end;
+
+function GuestInfo(Guest: TLocalGuest): TJSONObject;
+begin
+  Result := TJSONObject.Create(['id', Guest.Id, 'controller', lgpController in Guest.Permissions,
+    'playSong', lgpPlaySong in Guest.Permissions, 'random', lgpRandom in Guest.Permissions]);
+end;
+
+function ReadGuestPermissions(Args: TJSONObject; out Permissions: TLocalGuestPermissions): Boolean;
+var Controller, PlaySong, Random: TJSONData;
+begin
+  Controller := Args.Find('controller');
+  PlaySong := Args.Find('playSong');
+  Random := Args.Find('random');
+  Result := Assigned(Controller) and (Controller.JSONType = jtBoolean) and
+    Assigned(PlaySong) and (PlaySong.JSONType = jtBoolean) and
+    Assigned(Random) and (Random.JSONType = jtBoolean);
+  Permissions := [];
+  if not Result then Exit;
+  if Controller.AsBoolean then Include(Permissions, lgpController);
+  if PlaySong.AsBoolean then Include(Permissions, lgpPlaySong);
+  if Random.AsBoolean then Include(Permissions, lgpRandom);
+end;
 
 function DefaultLocalAddress: string;
 var
@@ -153,6 +209,7 @@ begin
   FSongTitles.CaseSensitive := True;
   FSongTitles.Sorted := True;
   FPlayerTokens := TStringList.Create;
+  FPlayerTokens.OwnsObjects := True;
   FPlayerTokens.CaseSensitive := True;
   FPlayerTokens.Sorted := True;
   FRequests := TLocalSongRequests.Create;
@@ -403,11 +460,56 @@ begin
     if (FOwnerPort = 0) or FRevoking then Exit;
     FRevoking := True;
     FRevokeRequested := True;
-    if FCommandState = 'queued' then FCommandState := 'revoked';
+    ClearGuestPermissions;
+    if FCommandState = 'queued' then SetCommandState('revoked');
     RTLEventSetEvent(FStopEvent);
   finally
     LeaveCriticalSection(FLock);
   end;
+end;
+
+procedure TLocalPlayerRoom.SetCommandState(const State: string);
+begin
+  FCommandState := State;
+  if Assigned(FOwnerCommand.Guest) then FOwnerCommand.Guest.CommandState := State
+  else FLastOwnerCommandState := State;
+end;
+
+function TLocalPlayerRoom.QueueCommand(const Command: TLocalOwnerCommand): Cardinal;
+begin
+  Result := 0;
+  if (FCommandState = 'queued') and (GetTickCount64 >= FCommandDeadline) then SetCommandState('expired');
+  if (FCommandState = 'queued') or (FCommandState = 'executing') or
+    (FCommandId = High(Cardinal)) then Exit;
+  Inc(FCommandId);
+  FOwnerCommand := Command;
+  FOwnerCommand.Id := FCommandId;
+  if Assigned(Command.Guest) then Command.Guest.CommandId := FCommandId
+  else FLastOwnerCommandId := FCommandId;
+  FCommandDeadline := GetTickCount64 + 1000;
+  SetCommandState('queued');
+  Result := FCommandId;
+end;
+
+procedure TLocalPlayerRoom.ClearGuestPermissions;
+var I: Integer;
+begin
+  for I := 0 to FPlayerTokens.Count - 1 do TLocalGuest(FPlayerTokens.Objects[I]).Permissions := [];
+end;
+
+function TLocalPlayerRoom.FindGuest(const Player: string): TLocalGuest;
+var I: Integer;
+begin
+  Result := nil;
+  I := FPlayerTokens.IndexOf(Copy(Player, 8, 48));
+  if I >= 0 then Result := TLocalGuest(FPlayerTokens.Objects[I]);
+end;
+
+function TLocalPlayerRoom.Guests: TJSONArray;
+var I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to FPlayerTokens.Count - 1 do Result.Add(GuestInfo(TLocalGuest(FPlayerTokens.Objects[I])));
 end;
 
 function TLocalPlayerRoom.TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
@@ -418,11 +520,18 @@ begin
     if FCommandState <> 'queued' then Exit;
     if GetTickCount64 >= FCommandDeadline then
     begin
-      FCommandState := 'expired';
+      SetCommandState('expired');
+      Exit;
+    end;
+    if Assigned(FOwnerCommand.Guest) and
+      not GuestMayRun(FOwnerCommand.Guest, FOwnerCommand.Command) then
+    begin
+      SetCommandState('permission_required');
       Exit;
     end;
     Command := FOwnerCommand;
-    FCommandState := 'executing';
+    if Assigned(Command.Guest) then Command.GuestCanPlay := lgpPlaySong in Command.Guest.Permissions;
+    SetCommandState('executing');
     Result := True;
   finally
     LeaveCriticalSection(FLock);
@@ -451,9 +560,9 @@ begin
     if Reason = '' then
     begin
       if Command.RequestId <> 0 then FRequests.Remove(Command.RequestId);
-      FCommandState := 'accepted';
+      SetCommandState('accepted');
     end
-    else FCommandState := Reason;
+    else SetCommandState(Reason);
   finally
     LeaveCriticalSection(FLock);
   end;
@@ -634,8 +743,11 @@ var
   Item: TLocalSongRequest;
   Index: Integer;
   Title: string;
+  Guest: TLocalGuest;
 begin
   Result := TJSONObject.Create(['screen', FScreen]);
+  Guest := FindGuest(Player);
+  if Assigned(Guest) then Result.Add('guest', GuestInfo(Guest));
   if FPlayingTitle <> '' then
     Result.Add('playing', TJSONObject.Create(['title', string(FPlayingTitle), 'artist', string(FPlayingArtist)]));
   Requests := TJSONArray.Create;
@@ -661,6 +773,10 @@ var
   Command: TRemoteControlCommand;
   AccountRequest: TJSONObject;
   Direction, Volume, Page: Integer;
+  I: Integer;
+  Guest: TLocalGuest;
+  GuestPermissions: TLocalGuestPermissions;
+  Queued: TLocalOwnerCommand;
 begin
   if FRevoking then
   begin
@@ -679,7 +795,8 @@ begin
     Reason := FOwner.Complete(Args.Get('claim', ''), Token);
     if Reason = '' then
     begin
-      if FCommandState = 'queued' then FCommandState := 'revoked';
+      ClearGuestPermissions;
+      if FCommandState = 'queued' then SetCommandState('revoked');
       ReplyJSON(Response, 200, TJSONObject.Create(['token', Token]));
     end
     else if Reason = 'awaiting_confirmation' then
@@ -807,6 +924,32 @@ begin
     ReplyJSON(Response, 200, RoomSnapshot);
     Exit;
   end;
+  if Path = APIRoot + 'owner/guests' then
+  begin
+    ReplyJSON(Response, 200, TJSONObject.Create(['guests', Guests]));
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/guestPermissions' then
+  begin
+    Guest := nil;
+    for I := 0 to FPlayerTokens.Count - 1 do
+      if TLocalGuest(FPlayerTokens.Objects[I]).Id = Args.Get('id', 0) then
+      begin
+        Guest := TLocalGuest(FPlayerTokens.Objects[I]);
+        Break;
+      end;
+    if Guest = nil then Fail(Response, 404, 'guest_unavailable')
+    else if not ReadGuestPermissions(Args, GuestPermissions) then Fail(Response, 400, 'invalid_permissions')
+    else
+    begin
+      Guest.Permissions := GuestPermissions;
+      if (FCommandState = 'queued') and (FOwnerCommand.Guest = Guest) and
+        not GuestMayRun(Guest, FOwnerCommand.Command) then
+        SetCommandState('permission_required');
+      ReplyJSON(Response, 200, GuestInfo(Guest));
+    end;
+    Exit;
+  end;
   if Path = APIRoot + 'owner/settings' then
   begin
     ReplyJSON(Response, 200, TJSONObject.Create(['musicVolume', FVolume]));
@@ -819,8 +962,8 @@ begin
   end;
   if Path = APIRoot + 'owner/command' then
   begin
-    if (FCommandId <> 0) and (Args.Get('id', Int64(-1)) = FCommandId) then
-      ReplyJSON(Response, 200, TJSONObject.Create(['status', FCommandState]))
+    if (FLastOwnerCommandId <> 0) and (Args.Get('id', Int64(-1)) = FLastOwnerCommandId) then
+      ReplyJSON(Response, 200, TJSONObject.Create(['status', FLastOwnerCommandState]))
     else Fail(Response, 404, 'command_unavailable');
     Exit;
   end;
@@ -852,7 +995,7 @@ begin
     else if FRequests.Remove(Id) then
     begin
       if (FOwnerCommand.RequestId = Id) and (FCommandState = 'queued') then
-        FCommandState := 'cancelled';
+        SetCommandState('cancelled');
       ReplyJSON(Response, 200, RoomSnapshot);
     end
     else Fail(Response, 404, 'request_unavailable');
@@ -879,7 +1022,7 @@ begin
   begin
     if not TryParseRemoteControlCommand(Args.Get('command', ''), Command) or
       not (IsMenuRemoteControlCommand(Command) or
-        (Command in [rccGamePause, rccGameResume, rccContinuousSkip])) then
+         (Command in [rccGamePause, rccGameResume, rccContinuousSkip, rccSongRandom])) then
     begin
       Fail(Response, 400, 'invalid_command');
       Exit;
@@ -920,23 +1063,55 @@ begin
     Fail(Response, 404, 'not_found');
     Exit;
   end;
-  if (FCommandState = 'queued') or (FCommandState = 'executing') or
-     (FCommandId = High(Cardinal)) then
+  Queued := Default(TLocalOwnerCommand);
+  Queued.RequestId := Song.Id;
+  Queued.CatalogKey := Song.CatalogKey;
+  Queued.Command := Command;
+  Queued.Volume := Volume;
+  Queued.DeleteRevision := ChartRevision;
+  Queued.InvitePlayers := Path = APIRoot + 'owner/invitePlayers';
+  Id := QueueCommand(Queued);
+  if Id = 0 then Fail(Response, 409, 'command_busy')
+  else ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(Id)]));
+end;
+
+procedure TLocalPlayerRoom.RouteGuestCommand(const Path, Player: string; Args: TJSONObject; Response: Pointer);
+var Guest: TLocalGuest; Request: TLocalOwnerCommand; Id: Cardinal;
+begin
+  Guest := FindGuest(Player);
+  if Guest = nil then begin Fail(Response, 401, 'join_required'); Exit; end;
+  if Path = APIRoot + 'guestCommand' then
   begin
-    Fail(Response, 409, 'command_busy');
+    if (Guest.CommandId <> 0) and (Args.Get('id', Int64(-1)) = Guest.CommandId) then
+      ReplyJSON(Response, 200, TJSONObject.Create(['status', Guest.CommandState]))
+    else Fail(Response, 404, 'command_unavailable');
     Exit;
   end;
-  Inc(FCommandId);
-  FOwnerCommand.Id := FCommandId;
-  FOwnerCommand.RequestId := Song.Id;
-  FOwnerCommand.CatalogKey := Song.CatalogKey;
-  FOwnerCommand.Command := Command;
-  FOwnerCommand.Volume := Volume;
-  FOwnerCommand.DeleteRevision := ChartRevision;
-  FOwnerCommand.InvitePlayers := Path = APIRoot + 'owner/invitePlayers';
-  FCommandDeadline := GetTickCount64 + 1000;
-  FCommandState := 'queued';
-  ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(FCommandId)]));
+
+  Request := Default(TLocalOwnerCommand);
+  Request.Guest := Guest;
+  Request.Volume := -1;
+  if Path = APIRoot + 'guestPlaySong' then
+  begin
+    Request.Command := rccSongStart;
+    Request.CatalogKey := Args.Get('catalogKey', '');
+  end
+  else if not TryParseRemoteControlCommand(Args.Get('command', ''), Request.Command) or
+    not (IsMenuRemoteControlCommand(Request.Command) or
+      (Request.Command in [rccGamePause, rccGameResume, rccContinuousSkip, rccSongRandom])) then
+  begin
+    Fail(Response, 400, 'invalid_command');
+    Exit;
+  end;
+  if not GuestMayRun(Guest, Request.Command) then Fail(Response, 403, 'permission_required')
+  else if (Request.Command = rccSongStart) and (FSongTitles.IndexOfName(Request.CatalogKey) < 0) then
+    Fail(Response, 404, 'song_unavailable')
+  else
+  begin
+    Id := QueueCommand(Request);
+    if Id = 0 then Fail(Response, 409, 'command_busy')
+    else ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(Id)]));
+  end;
 end;
 
 procedure TLocalPlayerRoom.UploadTorrent(Request, Response: Pointer);
@@ -986,6 +1161,7 @@ var
   Outcome: TLocalSongRequestResult;
   Page: Integer;
   Search: TJSONObject;
+  Guest: TLocalGuest;
 begin
   Path := FHTTP.Path(Request);
   Method := FHTTP.Method(Request);
@@ -1070,8 +1246,10 @@ begin
           if Token = '' then Fail(Response, 503, 'random_unavailable')
           else
           begin
-            FPlayerTokens.Add(Token);
-            ReplyJSON(Response, 201, TJSONObject.Create(['token', Token]));
+            Guest := TLocalGuest.Create;
+            Guest.Id := FPlayerTokens.Count + 1;
+            FPlayerTokens.AddObject(Token, Guest);
+            ReplyJSON(Response, 201, TJSONObject.Create(['token', Token, 'guest', GuestInfo(Guest)]));
           end;
         end;
         Exit;
@@ -1087,6 +1265,8 @@ begin
 
       if Path = APIRoot + 'catalog' then
         ReplyJSON(Response, 200, FPublicSongs.Query(Args, Trim(Args.Get('query', ''))))
+      else if (Path = APIRoot + 'guestControl') or (Path = APIRoot + 'guestPlaySong') or
+        (Path = APIRoot + 'guestCommand') then RouteGuestCommand(Path, Token, Args, Response)
       else if Path = APIRoot + 'songCover' then
       begin
         CoverPath := FCoverPaths.Values[Args.Get('catalogKey', '')];

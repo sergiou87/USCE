@@ -157,7 +157,7 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
         children: [
           _key(Icons.arrow_back, 'Back', 'menu.back'),
           _key(Icons.keyboard_arrow_down, 'Down', 'menu.down'),
-          const Spacer(),
+          _key(Icons.shuffle, 'Random song', 'song.random'),
         ],
       ),
     ),

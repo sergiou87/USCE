@@ -41,7 +41,8 @@
         </svg>
         <span id="title">UltraStar</span>
       </h1>
-      <span id="connection" hidden></span>
+        <span id="connection" hidden></span>
+        <span id="guest-id" hidden></span>
     </header>
     <form id="join">
       <div class="stage">
@@ -65,6 +66,9 @@
         </button>
         <button type="button" data-view="queue" aria-controls="view-queue">
           <svg aria-hidden="true"><use href="#icon-queue"/></svg>Queue <span id="queue-count"></span>
+        </button>
+        <button id="remote-tab" type="button" data-view="remote" aria-controls="view-remote" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9h8l4 4v5h-4l-3-3h-2l-3 3H4v-5zM8 12v4m-2-2h4m6-1v.1m2 1.9v.1"/></svg>Remote
         </button>
       </nav>
       <section id="view-songs" aria-label="Songs">
@@ -105,6 +109,21 @@
         </div>
         <h2 id="up-next">Up next</h2>
         <ol id="queue"></ol>
+      </section>
+      <section id="view-remote" aria-label="Remote" hidden>
+        <p id="remote-status" role="status">Use the remote on the UltraStar screen.</p>
+        <div id="guest-controller" class="guest-controller" hidden>
+          <span></span><button type="button" data-command="menu.up">Up</button><span></span>
+          <button type="button" data-command="menu.left">Left</button>
+          <button type="button" data-command="menu.select" class="primary">OK</button>
+          <button type="button" data-command="menu.right">Right</button>
+          <button type="button" data-command="menu.back">Back</button>
+          <button type="button" data-command="menu.down">Down</button><span></span>
+          <button type="button" data-command="game.pause">Pause</button>
+          <button type="button" data-command="game.resume">Resume</button>
+          <button type="button" data-command="continuous.skip">Skip</button>
+        </div>
+        <button id="guest-random" type="button" data-command="song.random" hidden>Random song</button>
       </section>
     </div>
     <p id="status" role="status"></p>

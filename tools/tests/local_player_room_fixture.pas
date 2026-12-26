@@ -5,7 +5,7 @@ program LocalPlayerRoomFixture;
 
 uses
   {$IFDEF UNIX}cthreads, cwstring,{$ENDIF}
-  SysUtils, fpjson, ULocalPlayerRoom;
+  SysUtils, fpjson, ULocalPlayerRoom, URemoteControl;
 
 var
   Room: TLocalPlayerRoom;
@@ -92,6 +92,15 @@ begin
           Songs.Free;
         end;
         WriteLn('cleared');
+      end;
+      if Line = 'command' then
+      begin
+        if Room.TakeOwnerCommand(Command) then
+        begin
+          WriteLn(RemoteControlCommandToString(Command.Command));
+          Room.FinishOwnerCommand(Command, '');
+        end
+        else WriteLn('waiting');
       end;
       Flush(Output);
     end;

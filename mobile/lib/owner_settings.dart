@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'owner_actions.dart';
 import 'owner_catalog_account.dart';
 import 'owner_downloads.dart';
+import 'owner_guests.dart';
 import 'owner_session.dart';
 import 'room_theme.dart';
 import 'room_widgets.dart';
@@ -77,6 +78,13 @@ class OwnerSettingsPage extends StatelessWidget {
                     onTap: session.working
                         ? null
                         : () => invitePlayers(context, session),
+                  ),
+                  _tile(
+                    Icons.people_outline,
+                    'Guest permissions',
+                    opens: true,
+                    onTap: () =>
+                        openOwnerPage(context, OwnerGuestsPage(api: api)),
                   ),
                   _tile(
                     Icons.volume_up_outlined,

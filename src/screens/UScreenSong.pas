@@ -316,6 +316,7 @@ type
       procedure StopPreview;
 
       function FreeListMode: boolean;
+      function SuggestRandomSong: boolean;
 
       //Party Mode
       function SelectRandomSong: boolean;
@@ -893,7 +894,6 @@ var
   Fix: boolean;
   VS: integer;
   NeedPlayersScreen: boolean;
-  Candidates: CardinalArray;
   Query: UTF8String;
 
 begin
@@ -1295,23 +1295,10 @@ begin
               ScreenSongJumpto.SetFolderFilter(CatSongs.Song[I2].FolderPath);
               SkipTo(CatSongs.VisibleIndex(I2), I2, CatSongs.VisibleSongs);
             end
-            else // random in one category
+            else
             begin
-              SetLength(Candidates, Length(CatSongs.Song));
-              I2 := 0;
-              for I := 0 to High(CatSongs.Song) do
-                if CatSongs.Song[I].Visible then
-                begin
-                  Candidates[I2] := I;
-                  Inc(I2);
-                end;
-              SetLength(Candidates, I2);
-              if CatSongs.CatNumShow = -2 then
-                I := NextShuffled(Candidates, RandomSearchPool, RandomSearchOrder, NextRandomSearchIdx)
-              else
-                I := NextShuffled(Candidates, RandomSongPool, RandomSongOrder, NextRandomSongIdx);
-              if I < 0 then Exit;
-              SkipTo(CatSongs.VisibleIndex(I), I, CatSongs.VisibleSongs);
+              SuggestRandomSong;
+              Exit;
             end;
             AudioPlayback.PlaySound(SoundLib.Change);
 
@@ -5144,6 +5131,33 @@ end;
 function TScreenSong.PreparePartySongPool: UTF8String;
 begin
   Result := FPartySongPool.Prepare(Mode);
+end;
+
+function TScreenSong.SuggestRandomSong: boolean;
+var Candidates: CardinalArray; I, Count: Integer;
+begin
+  Result := False;
+  if not FreeListMode or ScreenSongMenu.Visible or ScreenSongJumpto.Visible then Exit;
+  ScreenSongJumpto.FlushChanges;
+  if (Songs.SongList.Count = 0) or (CatSongs.VisibleSongs <= 0) then Exit;
+  SetLength(Candidates, Length(CatSongs.Song));
+  Count := 0;
+  for I := 0 to High(CatSongs.Song) do
+    if CatSongs.Song[I].Visible then
+    begin
+      Candidates[Count] := I;
+      Inc(Count);
+    end;
+  SetLength(Candidates, Count);
+  if CatSongs.CatNumShow = -2 then
+    I := NextShuffled(Candidates, RandomSearchPool, RandomSearchOrder, NextRandomSearchIdx)
+  else
+    I := NextShuffled(Candidates, RandomSongPool, RandomSongOrder, NextRandomSongIdx);
+  if I < 0 then Exit;
+  SkipTo(CatSongs.VisibleIndex(I), I, CatSongs.VisibleSongs);
+  AudioPlayback.PlaySound(SoundLib.Change);
+  SetScrollRefresh;
+  Result := True;
 end;
 
 function TScreenSong.SelectRandomSong: boolean;

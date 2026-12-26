@@ -63,6 +63,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             status, joined = call('join', {'code': code})
             assert status == 201
             player = joined['token']
+            guest_id = joined['guest']['id']
             other = call('join', {'code': code})[1]['token']
             assert player != other
             assert call('approve', {'id': 1}, player)[0] == 404
@@ -123,6 +124,36 @@ def run_room(fixture, library, state, helper, dart, mobile):
             status, paired = owner_call('complete', claim)
             assert status == 200
             owner = paired['token']
+            assert call('guestControl', {'command': 'menu.right'}, player)[0] == 403
+            assert call('guestPlaySong', {'catalogKey': 'first'}, player)[0] == 403
+            assert call('guestControl', {'command': 'song.random'}, player)[0] == 403
+            assert owner_call('guestPermissions', {'id': guest_id, 'controller': True}, player)[0] == 401
+            assert len(owner_call('guests', {}, owner)[1]['guests']) == 3
+            assert owner_call('guestPermissions', {'id': guest_id, 'controller': True, 'playSong': False, 'random': True}, owner)[0] == 200
+            assert call('room', {}, player)[1]['guest'] == {
+                'id': guest_id, 'controller': True, 'playSong': False, 'random': True,
+            }
+            assert call('guestControl', {'command': 'menu.right'}, other)[0] == 403
+            assert call('guestControl', {'command': 'continuous.skip'}, player)[0] == 403
+            assert call('guestControl', {'command': 'owner/download'}, player)[0] == 400
+            assert call('guestPlaySong', {'catalogKey': 'first'}, player)[0] == 403
+            status, delegated = call('guestControl', {'command': 'menu.right'}, player)
+            assert status == 202 and call('guestCommand', delegated, other)[0] == 404
+            assert game('command') == 'menu.right'
+            assert call('guestCommand', delegated, player) == (200, {'status': 'accepted'})
+            status, random_song = call('guestControl', {'command': 'song.random'}, player)
+            assert status == 202
+            assert owner_call('guestPermissions', {'id': guest_id, 'controller': False, 'playSong': True, 'random': False}, owner)[0] == 200
+            assert game('command') == 'waiting'
+            assert call('guestCommand', random_song, player) == (200, {'status': 'permission_required'})
+            assert call('guestControl', {'command': 'song.random'}, player)[0] == 403
+            assert call('guestPlaySong', {'catalogKey': 'missing'}, player)[0] == 404
+            status, play_song = call('guestPlaySong', {'catalogKey': 'first'}, player)
+            assert status == 202 and game('command') == 'song.start'
+            assert call('guestCommand', play_song, player) == (200, {'status': 'accepted'})
+            status, owner_random = owner_call('control', {'command': 'song.random'}, owner)
+            assert status == 202 and game('command') == 'song.random'
+            assert owner_call('command', owner_random, owner) == (200, {'status': 'accepted'})
             assert owner_call('complete', claim)[0] == 403
             assert owner_call('songCover', {'catalogKey': 'first'}, owner) == (200, {'cover': 'iVBORw0KGgpmaXh0dXJl'})
             credentials = {'action': 'sign_in', 'username': 'fixture user', 'password': 'fixture-"password"/with symbols'}

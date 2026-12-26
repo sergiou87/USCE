@@ -49,6 +49,15 @@ typedef OwnerRoom = ({
   List<OwnerRequest> requests,
 });
 
+typedef GuestAccess = ({int id, bool controller, bool playSong, bool random});
+
+GuestAccess _guestAccess(Map<String, dynamic> data) => (
+  id: data['id'] as int,
+  controller: data['controller'] as bool,
+  playSong: data['playSong'] as bool,
+  random: data['random'] as bool,
+);
+
 typedef EspanaSong = ({
   String id,
   String title,
@@ -199,6 +208,20 @@ class OwnerApi {
   Future<void> start(int id) => _command('start', {'id': id});
 
   Future<void> invitePlayers() => _command('invitePlayers', {});
+
+  Future<List<GuestAccess>> guests() async => [
+    for (final guest in (await _post('guests'))['guests'] as List<dynamic>)
+      _guestAccess(guest as Map<String, dynamic>),
+  ];
+
+  Future<GuestAccess> setGuestAccess(GuestAccess access) async => _guestAccess(
+    await _post('guestPermissions', {
+      'id': access.id,
+      'controller': access.controller,
+      'playSong': access.playSong,
+      'random': access.random,
+    }),
+  );
 
   Future<String> catalogAccount() async =>
       (await _post('catalogAccount'))['state'] as String;

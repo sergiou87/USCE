@@ -976,13 +976,7 @@ begin
           Exit;
       end;
     rccSongRandom:
-      begin
-        Result := (Display.CurrentScreen = @ScreenSong);
-        if Result then
-          Key := SDLK_R
-        else
-          Exit;
-      end;
+      Exit((Display.CurrentScreen = @ScreenSong) and ScreenSong.SuggestRandomSong);
     rccSongSelect:
       begin
         Result := not Party.bPartyGame and (ScreenSong.Mode = smNormal) and
@@ -1209,6 +1203,49 @@ begin
   Reason := 'game_unavailable';
   try
     if LibraryLockdown.Active then Exit;
+    if Assigned(Request.Guest) then
+    begin
+      // A delegated controller can navigate gameplay, not administer the host.
+      if ModalPopupOpen or Assigned(Display.NextScreen) or Assigned(Display.NextScreenWithCheck) or
+        not Display.CurrentScreen^.ShowFinish or LocalPlayerRoom.LibraryMutationActive then Exit;
+      if Request.Command = rccSongStart then
+      begin
+        if (Display.CurrentScreen <> @ScreenSong) or (ScreenSong.Mode <> smNormal) or
+          Party.bPartyGame or ScreenSongMenu.Visible or ScreenSongJumpto.Visible then Exit;
+        for I := 0 to High(CatSongs.Song) do
+          if Assigned(CatSongs.Song[I]) and not CatSongs.Song[I].Main and CatSongs.Song[I].Visible and
+            (RemoteCatalogKey(CatSongs.Song[I]) = Request.CatalogKey) then
+          begin
+            if DispatchRemoteCommand(rccSongSelect, '', I, -1, True) then
+            begin
+              if Ini.OnSongClick = sSelectPlayer then ScreenSong.SelectPlayers
+              else ScreenSong.StartSong;
+              if Assigned(Display.NextScreen) or Assigned(Display.NextScreenWithCheck) then Reason := '';
+            end;
+            Exit;
+          end;
+        Reason := 'song_unavailable';
+        Exit;
+      end;
+      if IsMenuRemoteControlCommand(Request.Command) then
+      begin
+        if (Display.CurrentScreen <> @ScreenMain) and
+          (Display.CurrentScreen <> @ScreenSong) and (Display.CurrentScreen <> @ScreenName) and
+          (Display.CurrentScreen <> @ScreenSing) and (Display.CurrentScreen <> @ScreenScore) and
+          (Display.CurrentScreen <> @ScreenHighScores) then Exit;
+        if (Display.CurrentScreen = @ScreenSong) and (ScreenSongMenu.Visible or ScreenSongJumpto.Visible) then Exit;
+        if Display.CurrentScreen = @ScreenMain then
+        begin
+          if Request.Command = rccMenuBack then Exit;
+          if (Request.Command = rccMenuSelect) and (ScreenMain.Interaction <> 0) then Exit;
+        end;
+        if (Display.CurrentScreen = @ScreenSong) and (Request.Command = rccMenuSelect) and
+          (ScreenSong.Interaction >= 0) and (ScreenSong.Interaction <= High(CatSongs.Song)) and
+          not CatSongs.Song[ScreenSong.Interaction].Main and not Request.GuestCanPlay then Exit;
+        if (Display.CurrentScreen = @ScreenName) and ScreenName.Goto_SingScreen and
+          (Request.Command = rccMenuSelect) and not Request.GuestCanPlay then Exit;
+      end;
+    end;
     if Request.InvitePlayers then
     begin
       if ((Display.CurrentScreen <> @ScreenMain) and
