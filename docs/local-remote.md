@@ -49,9 +49,10 @@ startup and the optional Linux service.
 
 ## Windows package smoke test
 
-On a signed-in Windows desktop, extract the portable package and make sure
-another USCE instance is closed. With Python and Flutter available, run the
-following from the source checkout. The test copies the portable package into
+In a signed-in Windows test session, install a fresh package or extract the
+portable package, and make sure another USCE instance is closed. A headless
+VM with a signed-in guest session also works. With Python and Flutter
+available, run the following from the source checkout. The test copies the installation into
 a temporary directory, uses a generated lyrics-only chart, and drives only the
 test game's window. It reads the invitations USCE writes to the clipboard.
 On Windows it uses `--karaoke-box` to show the first invitation once the GUI
@@ -61,7 +62,7 @@ main menu is ready, without relying on console output from the packaged game.
 Push-Location mobile
 flutter pub get
 Pop-Location
-python tools/test_local_remote_game.py --game 'C:\path\to\portable\usce.exe' --dart 'C:\flutter\bin\cache\dart-sdk\bin\dart.exe'
+python tools/test_local_remote_game.py --game 'C:\path\to\usce.exe' --dart 'C:\flutter\bin\cache\dart-sdk\bin\dart.exe'
 ```
 
 The expected final screen is `song_select`, after `player_setup` and `singing`.

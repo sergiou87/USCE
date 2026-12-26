@@ -141,9 +141,14 @@ the commits:
   `player_setup`, `singing`, and return to `song_select` for a browser-requested
   song approved and started through the Flutter API adapter. The run used the
   current Win64 game and Local Remote DLL in a copy of the 2026.12.1 portable
-  package; the existing release supplied the media DLLs and assets. It was a
-  lyrics-only test, not a run of a newly built release installer. All three
-  Windows native tests passed, including bounded HTTP shutdown.
+  package; the existing release supplied the media DLLs and assets. All three
+  Windows native tests passed, including bounded HTTP shutdown. A subsequent
+  fresh NSIS installer built from the branch was installed into an empty
+  destination in the headless Windows VM. The installed executable's SHA-256
+  matched the freshly built executable. The same lyrics-only smoke test passed
+  from the installed files (`player_setup`, `singing`, `song_select`). The
+  installer used the 2026.12.1 media DLLs and themes; the optional song helper
+  was excluded because the VM could not download its build dependencies.
 - Physical validation remains: scan the codes from real phones and sing through
   a complete session using the shipped Windows, macOS, and Linux packages;
   verify firewall and local-network prompts, playback during a download, and
