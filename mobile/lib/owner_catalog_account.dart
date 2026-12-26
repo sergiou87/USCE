@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'owner_api.dart';
 
@@ -14,6 +17,9 @@ class OwnerCatalogAccountPage extends StatefulWidget {
 }
 
 class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
   final _form = GlobalKey<FormState>();
   final _username = TextEditingController();
   final _password = TextEditingController();
@@ -21,11 +27,48 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
   bool _working = true;
   bool _signedIn = false;
   String _action = 'status';
+  bool _loadingCredentials = true;
+  bool _hasSavedCredentials = false;
+  bool _storageError = false;
+
+  String get _storageKey => 'usce_espana_account_${widget.api.fingerprint}';
 
   @override
   void initState() {
     super.initState();
+    _loadCredentials();
     _run('status');
+  }
+
+  Future<void> _loadCredentials() async {
+    try {
+      final saved = await _storage.read(key: _storageKey);
+      if (saved == null || !mounted) return;
+      final values = jsonDecode(saved) as Map<String, dynamic>;
+      _username.text = values['username'] as String;
+      _password.text = values['password'] as String;
+      _hasSavedCredentials = true;
+    } on Exception {
+      _storageError = true;
+    } finally {
+      if (mounted) setState(() => _loadingCredentials = false);
+    }
+  }
+
+  Future<void> _forgetCredentials() async {
+    setState(() => _loadingCredentials = true);
+    try {
+      await _storage.delete(key: _storageKey);
+      if (!mounted) return;
+      _username.clear();
+      _password.clear();
+      _hasSavedCredentials = false;
+      _storageError = false;
+    } on Exception {
+      _storageError = true;
+    } finally {
+      if (mounted) setState(() => _loadingCredentials = false);
+    }
   }
 
   Future<void> _run(String action, {String? username, String? password}) async {
@@ -36,6 +79,19 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
     var state = 'site_unavailable';
     try {
       try {
+        if (action == 'sign_in') {
+          try {
+            await _storage.write(
+              key: _storageKey,
+              value: jsonEncode({'username': username, 'password': password}),
+            );
+            _hasSavedCredentials = true;
+            _storageError = false;
+          } on Exception {
+            _storageError = true;
+          }
+          if (!mounted) return;
+        }
         await widget.api.catalogAccountAction(
           action,
           username: username,
@@ -67,6 +123,10 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
     } finally {
       if (mounted) {
         if (state == 'signed_in') _password.clear();
+        if (action == 'sign_out' && state == 'signed_out') {
+          _loadingCredentials = true;
+          _loadCredentials();
+        }
         setState(() {
           _state = state;
           if (state == 'signed_in' || state == 'signed_out') {
@@ -79,7 +139,9 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
   }
 
   void _signIn() {
-    if (_working || !_form.currentState!.validate()) return;
+    if (_working || _loadingCredentials || !_form.currentState!.validate()) {
+      return;
+    }
     final username = _username.text.trim();
     final password = _password.text;
     FocusScope.of(context).unfocus();
@@ -95,6 +157,8 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
       'UltraStar España needs a browser check. Continue on the Mac to complete it.',
     'login_failed' =>
       'USCE could not confirm the sign-in. Try again or sign in directly on the Mac.',
+    'login_form_invalid' =>
+      'UltraStar España rejected the login form. Try again or sign in directly on the Mac.',
     'logout_failed' =>
       'UltraStar España did not sign you out. Please try again.',
     'invalid_credentials' =>
@@ -132,6 +196,10 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
             ),
           ),
           const SizedBox(height: 16),
+          if (_storageError)
+            const Text(
+              'Could not access the credentials saved on this device.',
+            ),
           if (_state == 'verification_required') ...[
             FilledButton.icon(
               onPressed: _working ? null : () => _run('verify'),
@@ -153,7 +221,9 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
                 children: [
                   TextFormField(
                     controller: _username,
-                    enabled: !_working || _action == 'status',
+                    enabled:
+                        !_loadingCredentials &&
+                        (!_working || _action == 'status'),
                     autocorrect: false,
                     enableSuggestions: false,
                     textInputAction: TextInputAction.next,
@@ -165,8 +235,11 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _password,
-                    enabled: !_working || _action == 'status',
+                    enabled:
+                        !_loadingCredentials &&
+                        (!_working || _action == 'status'),
                     obscureText: true,
+                    enableIMEPersonalizedLearning: false,
                     enableSuggestions: false,
                     autocorrect: false,
                     decoration: const InputDecoration(labelText: 'Password'),
@@ -176,7 +249,7 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
                   ),
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: _working ? null : _signIn,
+                    onPressed: _working || _loadingCredentials ? null : _signIn,
                     child: const Text('Sign in'),
                   ),
                 ],
@@ -195,6 +268,13 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
               onPressed: _working ? null : () => _run('verify'),
               icon: const Icon(Icons.desktop_mac),
               label: const Text('Sign in on Mac'),
+            ),
+          if (_hasSavedCredentials)
+            TextButton(
+              onPressed: _working || _loadingCredentials
+                  ? null
+                  : _forgetCredentials,
+              child: const Text('Forget saved credentials'),
             ),
         ],
       ),

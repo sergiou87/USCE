@@ -79,7 +79,8 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             inspectPage()
             return
         }
-        view.load(URLRequest(url: request.action == "sign_in" || interactive ? login : catalog))
+        if request.action == "sign_in" || interactive { openLogin() }
+        else { view.load(URLRequest(url: catalog)) }
     }
 
     private func showVerificationWindow() {
@@ -123,7 +124,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
 
     @objc private func openLogin() {
         confirmingVerification = false
-        view.load(URLRequest(url: login))
+        view.load(URLRequest(url: login, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -133,7 +134,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private func finish(_ state: String) {
         log.info("Finished account action: \(state, privacy: .public)")
         canResumeLoginPage = request.action == "sign_in"
-            && (state == "login_failed" || state == "verification_required" || state == "unexpected_page")
+            && (state == "login_failed" || state == "login_form_invalid" || state == "verification_required" || state == "unexpected_page")
         navigation += 1
         deadline?.invalidate()
         deadline = nil
@@ -198,6 +199,8 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 return {
                   logout,
                   login: location.pathname === '/foro/ucp.php' && !!document.querySelector('input[type=password]'),
+                  invalidForm: /el formulario enviado no era válido|the submitted form was invalid/i.test(
+                    Array.from(document.querySelectorAll('.error')).map(node => node.textContent).join(' ')),
                   catalog: /^\\/(es|en)\\/canciones\\/?$/.test(location.pathname)
                 };
                 """, contentWorld: .defaultClient) as? [String: Any]
@@ -221,6 +224,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             case "sign_in":
                 if signedIn { finish("signed_in"); return }
                 if attempted {
+                    if result["invalidForm"] as? Bool == true { finish("login_form_invalid"); return }
                     if loginForm || checkingLoginResult || onCatalog { finish("login_failed"); return }
                     // phpBB may return a forum page before the catalog reflects the session.
                     checkingLoginResult = true
@@ -250,25 +254,61 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         request.password = nil
         attempted = true
         let step = navigation
+        // Let the forum's form token age past phpBB's minimum submission time.
+        // The website still performs the usual token and credential checks.
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        guard step == navigation else { return }
         let submitted = try? await view.callAsyncJavaScript("""
             if (location.protocol !== 'https:' || !['ultrastar-es.org', 'www.ultrastar-es.org'].includes(location.hostname) ||
                 (location.port && location.port !== '443') || location.pathname !== '/foro/ucp.php') return false;
-            const user = document.querySelector('input[name=username]');
-            const pass = document.querySelector('input[type=password][name=password]');
-            const form = pass?.form;
-            if (!form || user?.form !== form || form.method.toLowerCase() !== 'post') return false;
-            const action = new URL(form.action);
-            if (action.origin !== location.origin || action.pathname !== '/foro/ucp.php' ||
-                action.searchParams.get('mode') !== 'login') return false;
-            const submit = form.querySelector('input[type=submit][name=login], button[type=submit][name=login]');
-            if (!submit || submit.hasAttribute('formaction') || submit.hasAttribute('formmethod')) return false;
-            user.value = username;
-            pass.value = password;
-            try { form.requestSubmit(submit); }
-            finally { pass.value = ''; }
-            return true;
+            const verification = () => document.querySelector(
+              '#challenge-form, #cf-challenge-running, #challenge-stage, .cf-turnstile');
+            const ready = element => element && element.getClientRects().length > 0 &&
+              getComputedStyle(element).visibility === 'visible' && !element.matches(':disabled');
+            const fields = () => {
+              for (const pass of document.querySelectorAll('input[type=password][name=password]')) {
+                const form = pass.form;
+                if (!form || form.method.toLowerCase() !== 'post') continue;
+                const action = new URL(form.action);
+                if (action.origin !== location.origin || action.pathname !== '/foro/ucp.php' ||
+                    action.searchParams.get('mode') !== 'login') continue;
+                const user = form.querySelector('input[name=username]');
+                const submit = form.querySelector('input[type=submit][name=login], button[type=submit][name=login]');
+                if (ready(user) && ready(pass) && ready(submit) && !user.readOnly && !pass.readOnly &&
+                    !submit.hasAttribute('formaction') && !submit.hasAttribute('formmethod') &&
+                    !submit.hasAttribute('formtarget')) return { user, pass, submit };
+              }
+              return null;
+            };
+            const until = performance.now() + 4000;
+            do {
+              if (verification()) return 'verification';
+              const form = fields();
+              if (form) {
+                const { user, pass, submit } = form;
+                const fill = (field, value) => {
+                  field.focus();
+                  field.value = value;
+                  field.dispatchEvent(new Event('input', { bubbles: true }));
+                  field.dispatchEvent(new Event('change', { bubbles: true }));
+                };
+                try {
+                  fill(user, username);
+                  fill(pass, password);
+                  submit.focus();
+                  if (verification()) return 'verification';
+                  if (fields()?.submit !== submit) return false;
+                  submit.click();
+                  return true;
+                } finally { pass.value = ''; }
+              }
+              await new Promise(resolve => setTimeout(resolve, 150));
+            } while (performance.now() < until);
+            return false;
             """, arguments: ["username": username, "password": password], contentWorld: .defaultClient)
-        if step == navigation && submitted as? Bool == false { finish("unexpected_page") }
+        guard step == navigation else { return }
+        if submitted as? String == "verification" { finish("verification_required") }
+        else if submitted as? Bool == false { finish("unexpected_page") }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation: WKNavigation!, withError error: Error) {

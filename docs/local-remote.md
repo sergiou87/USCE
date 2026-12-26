@@ -26,7 +26,10 @@ phone's secure storage. Discovery never supplies the trusted fingerprint.
 On a Mac running macOS 14 or newer, a paired owner can manage the computer's
 UltraStar España session from **Library → Song management → UltraStar España
 account**. The owner connection sends the password over pinned TLS. USCE passes
-it to the built-in WebKit helper through a private pipe and doesn't save it.
+it to the built-in WebKit helper through a private pipe and doesn't save it on
+the Mac. The owner app remembers the last submitted credentials for the paired
+computer in iOS Keychain or encrypted Android storage. Use **Forget saved
+credentials** to remove them from the phone.
 If the site requires an interactive browser check, choose **Continue on Mac**
 to open the same WebKit session. Complete the check there and choose
 **Check catalog**. The existing catalog browser in Flutter uses its own session;
