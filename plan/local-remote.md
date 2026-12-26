@@ -155,11 +155,15 @@ the commits:
   pairing and USCE persisted the owner session. The test exposed a usability
   issue with the small game controls, which now have a dedicated remote screen.
   On the iOS simulator, Safari opened the decoded player invitation and
-  successfully requested `USCE Phone Test`. The saved test score database also
-  contains a scored run for the fixture; attribution of that run is unconfirmed.
-  Approval with the redesigned remote and physical Safari acceptance are still
-  open. Run further automated UI checks in an isolated graphical session rather
-  than activating windows on the user's Mac desktop.
+  successfully requested `USCE Phone Test`. A second run with USCE inside a
+  private Linux Xvfb display verified URL pairing in the Flutter app, approval
+  of the Safari request, and that the guest API marked the same request as
+  approved. The redesigned remote displayed `Right · Accepted` on the main
+  menu and `Pause · Unavailable on this screen`. This does not test physical
+  haptics. The earlier score database contains a scored fixture run whose
+  attribution is unconfirmed. Physical Safari acceptance remains open. Run
+  automated UI checks in an isolated graphical session without activating
+  windows on the user's Mac desktop.
 - As requested for the desktop-first scope, first-boot Wi-Fi provisioning is
   deferred. The appliance profile works on a network already configured by the
   operating system.
