@@ -149,6 +149,15 @@ the commits:
   from the installed files (`player_setup`, `singing`, `song_select`). The
   installer used the 2026.12.1 media DLLs and themes; the optional song helper
   was excluded because the VM could not download its build dependencies.
+  On a subsequent attempt the dependencies were verified against their
+  published SHA-256 digests and a fresh installer deployed the helper and its
+  notices. In the Windows 11 ARM64 VM, the x64 libtorrent 2.1.3 wheel could be
+  imported, but creating its session raised an access violation (also observed
+  with 2.1.1). The installed helper exited with `0xC0000005` after receiving a
+  valid generated torrent. The same test torrent downloaded from the local
+  test peer on macOS. Windows torrent installation and library refresh are
+  still unverified; repeat on native x64 Windows to distinguish an emulation
+  issue from a Windows-wide failure.
 - Physical validation remains: scan the codes from real phones and sing through
   a complete session using the shipped Windows, macOS, and Linux packages;
   verify firewall and local-network prompts, playback during a download, and

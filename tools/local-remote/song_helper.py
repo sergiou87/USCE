@@ -197,6 +197,9 @@ def main():
     parser.add_argument('--cancel', type=Path, required=True)
     if sys.argv[1:] == ['--check-runtime']:
         import libtorrent
+        session = libtorrent.session({'listen_interfaces': '127.0.0.1:0', 'enable_dht': False,
+                                      'enable_lsd': False, 'enable_upnp': False, 'enable_natpmp': False})
+        del session
         print(f'libtorrent {libtorrent.version}')
         return 0
     args = parser.parse_args()

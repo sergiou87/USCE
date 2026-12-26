@@ -89,12 +89,13 @@ def configure_local_keys(executable, runtime, environment):
     return press, invitation
 
 
-def run_owner(dart, invitation, press, call_room, windows=False):
+def run_owner(dart, invitation, press, call_room, windows=False, torrent=None):
     lines = queue.Queue()
     last_room = None
     mode = '--windows-game' if windows else '--game'
     package_config = ROOT / 'mobile/.dart_tool/package_config.json'
-    with subprocess.Popen([dart, f'--packages={package_config}', 'tool/check_owner_flow.dart', mode, invitation],
+    flow = ['--install', invitation, str(torrent)] if torrent else [mode, invitation]
+    with subprocess.Popen([dart, f'--packages={package_config}', 'tool/check_owner_flow.dart', *flow],
                           cwd=ROOT / 'mobile', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True) as phone:
         def collect():
@@ -132,6 +133,14 @@ def run_owner(dart, invitation, press, call_room, windows=False):
             press('Left')
             press('Return')
             send('confirmed')
+            if torrent:
+                while True:
+                    line = lines.get(timeout=48)
+                    if line is None:
+                        break
+                    print(line)
+                assert phone.wait(timeout=5) == 0, 'Dart owner installation flow failed'
+                return
             expect('ready to start')
             expect('waiting for player setup')
             screen('player_setup')
@@ -190,7 +199,11 @@ def main():
     parser.add_argument('--game', type=Path, default=Path('game/usce.exe' if windows else 'game/usce'))
     parser.add_argument('--library', type=Path, help='Native library to stage with an unpackaged game')
     parser.add_argument('--dart', help='Also complete the owner pairing and singing flow using this Dart SDK')
+    parser.add_argument('--install-torrent', action='store_true',
+                        help='Pair and install a local fixture instead of singing; requires Dart and Python libtorrent')
     args = parser.parse_args()
+    if args.install_torrent and not args.dart:
+        parser.error('--install-torrent requires --dart')
     if windows and args.dart and not Path(args.dart).suffix:
         # Python launches the Dart executable directly. On Windows a Flutter
         # checkout's bin/dart is a batch wrapper, not the executable.
@@ -293,7 +306,20 @@ def main():
                         read_owner_link = lambda: captured_invitation.read_text(encoding='ascii').strip() \
                             if captured_invitation.is_file() else None
                     invitation = wait_for('owner invitation', lambda: read_invitation(read_owner_link, True))
-                    run_owner(args.dart, invitation, press, call_room, windows)
+                    if args.install_torrent:
+                        from local_remote_torrent_fixture import TITLE, song_torrent
+
+                        assert call('catalog', {'query': TITLE}, token)['total'] == 0
+                        with song_torrent(root) as (torrent, seed):
+                            run_owner(args.dart, invitation, press, call_room, windows, torrent)
+                            installed = songs / seed.name
+                            for file in seed.iterdir():
+                                assert (installed / file.name).read_bytes() == file.read_bytes()
+                        catalog = call('catalog', {'query': TITLE}, token)
+                        assert catalog['total'] == 1 and catalog['songs'][0]['title'] == TITLE, catalog
+                        print('Installed chart and audio match seed; guest catalog shows the song after refresh')
+                    else:
+                        run_owner(args.dart, invitation, press, call_room, windows)
             except Exception:
                 print('\n'.join(line for line in tail if not line.startswith('Local player room: ')),
                       file=sys.stderr)

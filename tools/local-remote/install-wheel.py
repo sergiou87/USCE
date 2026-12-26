@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from urllib.request import urlopen
 
@@ -22,7 +23,10 @@ WHEELS = {
 
 
 def main():
-    key = (sys.platform, platform.machine().lower(), sys.version_info.minor)
+    # On Windows ARM64, platform.machine() reports the host even under x64
+    # emulation. The wheel must match the running Python interpreter's ABI.
+    machine = sysconfig.get_platform().removeprefix('win-') if sys.platform == 'win32' else platform.machine()
+    key = (sys.platform, machine.lower(), sys.version_info.minor)
     if key not in WHEELS or sys.version_info.major != 3:
         raise SystemExit(f'No pinned libtorrent wheel for {key}. Use a supported build Python.')
     tag, expected_hash = WHEELS[key]

@@ -4,8 +4,16 @@ import 'package:ultrastar_finder/owner_api.dart';
 
 Future<void> main(List<String> args) async {
   final windowsGame = args.length == 2 && args.first == '--windows-game';
-  final playingFlow = windowsGame || (args.length == 2 && args.first == '--game');
-  final invitation = OwnerInvitation.parse(playingFlow ? args.last : args.single);
+  final playingFlow =
+      windowsGame || (args.length == 2 && args.first == '--game');
+  final installing = args.length == 3 && args.first == '--install';
+  final invitation = OwnerInvitation.parse(
+    installing
+        ? args[1]
+        : playingFlow
+        ? args.last
+        : args.single,
+  );
   final incorrect = OwnerApi(invitation.address, '0' * 64);
   try {
     await incorrect.claim(invitation.code);
@@ -33,6 +41,26 @@ Future<void> main(List<String> args) async {
         throw StateError('The game did not confirm pairing');
       }
       await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    if (installing) {
+      if (!(await api.downloads()).available) {
+        throw StateError('The installed song helper is unavailable');
+      }
+      await api.download(await File(args.last).readAsBytes());
+      final deadline = Stopwatch()..start();
+      String? previous;
+      while (deadline.elapsed < const Duration(seconds: 40)) {
+        final job = (await api.downloads()).jobs.single;
+        if (job.state != previous) {
+          stdout.writeln('Song job: ${job.state}');
+          await stdout.flush();
+          previous = job.state;
+        }
+        if (job.state == 'done') return;
+        if (job.state == 'error') throw StateError(job.message);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      throw StateError('Song install did not finish');
     }
     final request = (await api.requests()).single;
     await api.approve(request.id);
