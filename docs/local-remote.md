@@ -16,11 +16,12 @@ open settings or confirm host dialogs, and only guests with playback permission
 can start an installed song from the song selector. No permission authorizes
 downloads, installation, or account access.
 
-Tap a song to open its details. For an installed song, **Show in song selector**
+Tap a song to open its details in either app. For an installed song, **Play song**
+starts normal song setup or playback, and **Show in song selector**
 opens the song selector from the main menu, highlights the song, and plays the configured preview
 without starting a round. If the song is outside the current category or filter,
 USCE switches to its folder. Guests need **Preview installed songs** permission
-to use this action.
+to use the preview action, and **Play installed songs** to play directly.
 
 The player room and the owner app share the same three screens: **Songs** to
 find a song, **Requests** for songs waiting for approval, and **Queue** for what

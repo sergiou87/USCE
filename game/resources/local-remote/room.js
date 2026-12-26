@@ -23,6 +23,7 @@ let view = 'songs';
 let guest;
 let gameScreen;
 let detailedSong;
+let detailsSending = false;
 let remoteSending = false;
 let source = 'installed';
 let espanaPage = 1;
@@ -243,22 +244,33 @@ function showDetailsActions() {
   const actions = find('song-details-actions');
   actions.replaceChildren();
   const song = detailedSong;
-  if (!song?.catalogKey || song.available === false || !guest?.present) return;
-  const button = actionButton('Show in song selector', song.title, async () => {
-    const feedback = find('song-details-status');
-    feedback.textContent = '';
-    try {
-      await guestCommand('guestPresentSong', { catalogKey: song.catalogKey });
-      if (detailedSong === song) feedback.textContent = 'Song highlighted in UltraStar.';
-    } catch (error) {
-      if (detailedSong === song) feedback.textContent = messages[error.message] || 'Could not show the song.';
-    }
-  });
-  if (gameScreen !== 'song_select' && gameScreen !== 'main_menu') {
-    button.disabled = true;
-    actions.append(element('p', '', 'Open the song selector in UltraStar first.'));
-  }
-  actions.prepend(button);
+  if (!song?.catalogKey || song.available === false || !(guest?.present || guest?.playSong)) return;
+  const available = gameScreen === 'song_select' || gameScreen === 'main_menu';
+  const addAction = (label, route, success) => {
+    const button = actionButton(label, song.title, async () => {
+      detailsSending = true;
+      for (const action of actions.querySelectorAll('button')) action.disabled = true;
+      const feedback = find('song-details-status');
+      feedback.textContent = '';
+      try {
+        await guestCommand(route, { catalogKey: song.catalogKey });
+        if (detailedSong === song) feedback.textContent = success;
+      } catch (error) {
+        if (detailedSong === song) feedback.textContent = messages[error.message] || 'Song action not confirmed.';
+      } finally {
+        detailsSending = false;
+        if (actions.contains(button)) {
+          for (const action of actions.querySelectorAll('button')) action.disabled = !available;
+        } else if (detailedSong) showDetailsActions();
+      }
+    });
+    button.disabled = !available || detailsSending;
+    if (route === 'guestPlaySong') button.classList.add('primary');
+    actions.append(button);
+  };
+  if (guest?.playSong) addAction('Play song', 'guestPlaySong', 'Song selected to play in UltraStar.');
+  if (guest?.present) addAction('Show in song selector', 'guestPresentSong', 'Song highlighted in UltraStar.');
+  if (!available) actions.append(element('p', '', 'Open the UltraStar main menu or song selector first.'));
 }
 
 async function openSongDetails(song) {
@@ -367,7 +379,7 @@ function showGuest(value) {
 async function guestCommand(route, args) {
   const session = token;
   const { id } = await api(route, args);
-  for (let attempt = 0; attempt < (route === 'guestPresentSong' ? 34 : 10) && token === session; attempt++) {
+  for (let attempt = 0; attempt < (route === 'guestControl' ? 10 : 34) && token === session; attempt++) {
     const { status: state } = await api('guestCommand', { id });
     if (state === 'accepted') return;
     if (state !== 'queued' && state !== 'executing') throw new Error(state);
@@ -409,7 +421,8 @@ async function updateRoom(route = 'room', args) {
   invitation = null;
   connection('In room', true);
   playing = data.playing;
-  const detailsChanged = gameScreen !== data.screen || guest?.present !== data.guest?.present;
+  const detailsChanged = gameScreen !== data.screen || guest?.present !== data.guest?.present ||
+    guest?.playSong !== data.guest?.playSong;
   gameScreen = data.screen;
   showGuest(data.guest);
   if (detailedSong && detailsChanged) showDetailsActions();
@@ -438,10 +451,6 @@ function updateSongStates() {
     const state = entry.querySelector('.state');
     if (!state) continue;
     entry.querySelector('.request-song').hidden = !!item;
-    const play = entry.querySelector('.play-song');
-    play.hidden = !guest?.playSong;
-    play.disabled = gameScreen !== 'song_select';
-    play.title = play.disabled ? 'Open the song selector in UltraStar first' : '';
     state.hidden = !item;
     if (item) state.textContent = item.approved ? 'In queue' : 'Requested';
   }
@@ -540,13 +549,8 @@ function songRow(song) {
     await updateRoom();
   });
   button.classList.add('request-song');
-  const play = actionButton('Play', song.title, async () => {
-    await guestCommand('guestPlaySong', { catalogKey: song.catalogKey });
-    notify('Song selected on UltraStar');
-  });
-  play.classList.add('play-song');
   const actions = element('span', 'song-actions');
-  actions.append(button, element('span', 'state'), play);
+  actions.append(button, element('span', 'state'));
   entry.append(actions);
   return entry;
 }

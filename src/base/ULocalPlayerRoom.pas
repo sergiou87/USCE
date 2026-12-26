@@ -54,7 +54,7 @@ type
     FLastOwnerCommandState: string;
     FCommandState: string;
     FCommandDeadline: QWord;
-    FWaitingToPresent: Boolean;
+    FWaitingForSongSelector: Boolean;
     FFinishedOwnerCommand: TLocalOwnerCommand;
     FFinishedOwnerReason: string;
     FRevokeRequested, FRevoking: Boolean;
@@ -94,7 +94,7 @@ type
     procedure ConfirmOwnerPairing(Approved: Boolean);
     procedure RevokeOwner;
     function TakeOwnerCommand(out Command: TLocalOwnerCommand; SongSelectorReady: Boolean = False): Boolean;
-    function DeferSongPresentation(const Command: TLocalOwnerCommand): Boolean;
+    function DeferSongSelection(const Command: TLocalOwnerCommand): Boolean;
     procedure FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
     procedure FlushOwnerCommand;
     function NeedsLibraryRefresh: Boolean;
@@ -491,7 +491,7 @@ begin
     (FCommandId = High(Cardinal)) then Exit;
   Inc(FCommandId);
   FOwnerCommand := Command;
-  FWaitingToPresent := False;
+  FWaitingForSongSelector := False;
   FOwnerCommand.Id := FCommandId;
   if Assigned(Command.Guest) then Command.Guest.CommandId := FCommandId
   else FLastOwnerCommandId := FCommandId;
@@ -538,8 +538,8 @@ begin
       SetCommandState('permission_required');
       Exit;
     end;
-    if FWaitingToPresent and not SongSelectorReady then Exit;
-    FWaitingToPresent := False;
+    if FWaitingForSongSelector and not SongSelectorReady then Exit;
+    FWaitingForSongSelector := False;
     Command := FOwnerCommand;
     if Assigned(Command.Guest) then Command.GuestCanPlay := lgpPlaySong in Command.Guest.Permissions;
     SetCommandState('executing');
@@ -549,14 +549,14 @@ begin
   end;
 end;
 
-function TLocalPlayerRoom.DeferSongPresentation(const Command: TLocalOwnerCommand): Boolean;
+function TLocalPlayerRoom.DeferSongSelection(const Command: TLocalOwnerCommand): Boolean;
 begin
   Result := False;
   if TryEnterCriticalSection(FLock) = 0 then Exit;
   try
     if (FCommandId <> Command.Id) or (FCommandState <> 'executing') then Exit;
     if Assigned(Command.Guest) and not GuestMayRun(Command.Guest, Command.Command) then Exit;
-    FWaitingToPresent := True;
+    FWaitingForSongSelector := True;
     FCommandDeadline := GetTickCount64 + 3000;
     SetCommandState('queued');
     Result := True;
@@ -1053,7 +1053,7 @@ begin
     end;
     Command := rccContinuousStart;
   end
-  else if Path = APIRoot + 'owner/presentSong' then
+  else if (Path = APIRoot + 'owner/presentSong') or (Path = APIRoot + 'owner/playSong') then
   begin
     Song.CatalogKey := Args.Get('catalogKey', '');
     if FSongTitles.IndexOfName(Song.CatalogKey) < 0 then
@@ -1061,7 +1061,8 @@ begin
       Fail(Response, 404, 'song_unavailable');
       Exit;
     end;
-    Command := rccSongSelect;
+    if Path = APIRoot + 'owner/playSong' then Command := rccSongStart
+    else Command := rccSongSelect;
   end
   else if Path = APIRoot + 'owner/control' then
   begin

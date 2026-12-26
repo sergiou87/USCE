@@ -13,6 +13,7 @@ class SongDetailsPage extends StatefulWidget {
     this.canInstall = false,
     this.onDelete,
     this.onPresent,
+    this.onPlay,
   });
 
   final String title;
@@ -23,6 +24,7 @@ class SongDetailsPage extends StatefulWidget {
   final bool canInstall;
   final Future<bool> Function()? onDelete;
   final Future<void> Function(BuildContext context)? onPresent;
+  final Future<void> Function(BuildContext context)? onPlay;
 
   @override
   State<SongDetailsPage> createState() => _SongDetailsPageState();
@@ -30,7 +32,18 @@ class SongDetailsPage extends StatefulWidget {
 
 class _SongDetailsPageState extends State<SongDetailsPage> {
   bool _deleting = false;
-  bool _presenting = false;
+  bool _selecting = false;
+
+  Future<void> _select(
+    Future<void> Function(BuildContext context) action,
+  ) async {
+    setState(() => _selecting = true);
+    try {
+      await action(context);
+    } finally {
+      if (mounted) setState(() => _selecting = false);
+    }
+  }
 
   Future<void> _delete(Future<bool> Function() onDelete) async {
     setState(() => _deleting = true);
@@ -49,6 +62,7 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
     final theme = Theme.of(context);
     final onDelete = widget.onDelete;
     final onPresent = widget.onPresent;
+    final onPlay = widget.onPlay;
     return Scaffold(
       appBar: AppBar(title: const Text('Song details')),
       body: SafeArea(
@@ -96,21 +110,22 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
                         style: theme.textTheme.bodyMedium,
                       ),
                     ],
-                    if (onPresent != null) ...[
+                    if (onPlay != null) ...[
                       const SizedBox(height: 24),
-                      FilledButton.tonalIcon(
-                        onPressed: _presenting
+                      FilledButton.icon(
+                        onPressed: _selecting || _deleting
                             ? null
-                            : () async {
-                                setState(() => _presenting = true);
-                                try {
-                                  await onPresent(context);
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _presenting = false);
-                                  }
-                                }
-                              },
+                            : () => _select(onPlay),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Play song'),
+                      ),
+                    ],
+                    if (onPresent != null) ...[
+                      SizedBox(height: onPlay == null ? 24 : 8),
+                      FilledButton.tonalIcon(
+                        onPressed: _selecting || _deleting
+                            ? null
+                            : () => _select(onPresent),
                         icon: const Icon(Icons.queue_music_rounded),
                         label: const Text('Show in song selector'),
                       ),
@@ -126,7 +141,9 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
                     if (onDelete != null) ...[
                       const SizedBox(height: 24),
                       OutlinedButton.icon(
-                        onPressed: _deleting ? null : () => _delete(onDelete),
+                        onPressed: _deleting || _selecting
+                            ? null
+                            : () => _delete(onDelete),
                         icon: const Icon(Icons.delete_outline),
                         label: Text(
                           _deleting ? 'Moving to trash…' : 'Move to trash',

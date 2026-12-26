@@ -104,8 +104,8 @@ begin
       end;
       if Line = 'defer-present' then
       begin
-        if not Room.TakeOwnerCommand(Command) or (Command.Command <> rccSongSelect) or
-          not Room.DeferSongPresentation(Command) then raise Exception.Create('Could not defer presentation');
+        if not Room.TakeOwnerCommand(Command) or not (Command.Command in [rccSongSelect, rccSongStart]) or
+          not Room.DeferSongSelection(Command) then raise Exception.Create('Could not defer song selection');
         WriteLn('deferred');
       end;
       if Line = 'selector-ready' then

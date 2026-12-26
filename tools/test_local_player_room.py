@@ -152,6 +152,13 @@ def run_room(fixture, library, state, helper, dart, mobile):
             status, play_song = call('guestPlaySong', {'catalogKey': 'first'}, player)
             assert status == 202 and game('command') == 'song.start'
             assert call('guestCommand', play_song, player) == (200, {'status': 'accepted'})
+            assert owner_call('playSong', {'catalogKey': 'missing'}, owner)[0] == 404
+            assert owner_call('playSong', {'catalogKey': 'first'}, player)[0] == 401
+            status, owner_play = owner_call('playSong', {'catalogKey': 'first'}, owner)
+            assert status == 202 and game('defer-present') == 'deferred'
+            assert game('command') == 'waiting'
+            assert game('selector-ready') == 'song.start'
+            assert owner_call('command', owner_play, owner) == (200, {'status': 'accepted'})
             assert owner_call('guestPermissions', {
                 'id': guest_id, 'controller': False, 'playSong': False, 'random': False, 'present': True,
             }, owner)[0] == 200

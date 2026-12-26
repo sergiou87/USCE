@@ -219,6 +219,9 @@ class OwnerApi {
   Future<void> presentSong(String key) =>
       _command('presentSong', {'catalogKey': key});
 
+  Future<void> playSong(String key) =>
+      _command('playSong', {'catalogKey': key});
+
   Future<List<GuestAccess>> guests() async => [
     for (final guest in (await _post('guests'))['guests'] as List<dynamic>)
       _guestAccess(guest as Map<String, dynamic>),
@@ -294,7 +297,7 @@ class OwnerApi {
     final queued = await _post(route, args);
     for (
       var attempt = 0;
-      attempt < (route == 'presentSong' ? 34 : 10);
+      attempt < (route == 'presentSong' || route == 'playSong' ? 34 : 10);
       attempt++
     ) {
       final result = await _post('command', {'id': queued['id'] as int});

@@ -1197,7 +1197,7 @@ var
   Reason: string;
   Song: TSong;
   KeepPending: Boolean;
-  function PresentSong: string;
+  function SelectInstalledSong(Play: Boolean): string;
   var Index: Integer;
     function FindInstalledSong: Integer;
     var I: Integer;
@@ -1225,8 +1225,17 @@ var
     end;
     if DispatchRemoteCommand(rccSongSelect, '', Index, -1, True) then
     begin
-      if Ini.PreviewVolume > 0 then ScreenSong.StartPreview;
-      Exit('');
+      if Play then
+      begin
+        if Ini.OnSongClick = sSelectPlayer then ScreenSong.SelectPlayers
+        else ScreenSong.StartSong;
+        if Assigned(Display.NextScreen) or Assigned(Display.NextScreenWithCheck) then Exit('');
+      end
+      else
+      begin
+        if Ini.PreviewVolume > 0 then ScreenSong.StartPreview;
+        Exit('');
+      end;
     end;
   end;
 begin
@@ -1238,20 +1247,20 @@ begin
   KeepPending := False;
   try
     if LibraryLockdown.Active then Exit;
-    if Request.Command = rccSongSelect then
+    if Request.Command in [rccSongSelect, rccSongStart] then
     begin
       if (Display.CurrentScreen = @ScreenMain) and Display.CurrentScreen^.ShowFinish and
         not ModalPopupOpen and not Assigned(Display.NextScreen) and
         not Assigned(Display.NextScreenWithCheck) and not LocalPlayerRoom.LibraryMutationActive and
         not Songs.Processing and not Party.bPartyGame and (ScreenSong.Mode = smNormal) then
       begin
-        if LocalPlayerRoom.DeferSongPresentation(Request) then
+        if LocalPlayerRoom.DeferSongSelection(Request) then
         begin
           Display.CurrentScreen^.FadeTo(@ScreenSong);
           KeepPending := True;
         end;
       end
-      else Reason := PresentSong;
+      else Reason := SelectInstalledSong(Request.Command = rccSongStart);
       Exit;
     end;
     if Assigned(Request.Guest) then
@@ -1259,25 +1268,6 @@ begin
       // A delegated controller can navigate gameplay, not administer the host.
       if ModalPopupOpen or Assigned(Display.NextScreen) or Assigned(Display.NextScreenWithCheck) or
         not Display.CurrentScreen^.ShowFinish or LocalPlayerRoom.LibraryMutationActive then Exit;
-      if Request.Command = rccSongStart then
-      begin
-        if (Display.CurrentScreen <> @ScreenSong) or (ScreenSong.Mode <> smNormal) or
-          Party.bPartyGame or ScreenSongMenu.Visible or ScreenSongJumpto.Visible then Exit;
-        for I := 0 to High(CatSongs.Song) do
-          if Assigned(CatSongs.Song[I]) and not CatSongs.Song[I].Main and CatSongs.Song[I].Visible and
-            (RemoteCatalogKey(CatSongs.Song[I]) = Request.CatalogKey) then
-          begin
-            if DispatchRemoteCommand(rccSongSelect, '', I, -1, True) then
-            begin
-              if Ini.OnSongClick = sSelectPlayer then ScreenSong.SelectPlayers
-              else ScreenSong.StartSong;
-              if Assigned(Display.NextScreen) or Assigned(Display.NextScreenWithCheck) then Reason := '';
-            end;
-            Exit;
-          end;
-        Reason := 'song_unavailable';
-        Exit;
-      end;
       if IsMenuRemoteControlCommand(Request.Command) then
       begin
         if (Display.CurrentScreen <> @ScreenMain) and

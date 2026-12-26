@@ -97,6 +97,15 @@ void openInstalledSongDetails(
       onPresent: key.isEmpty
           ? null
           : (context) => presentOwnerSong(context, session, key),
+      onPlay: key.isEmpty
+          ? null
+          : (context) => runOwnerAction(
+              context,
+              () => session.run((api) => api.playSong(key)),
+              success: 'Song selected to play in UltraStar.',
+              unavailable:
+                  'Open the main menu or song selector in UltraStar and close any dialog, then try again.',
+            ),
       onDelete: onDelete,
     ),
   );
