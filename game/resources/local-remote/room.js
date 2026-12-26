@@ -5,20 +5,24 @@ const status = find('status');
 const join = find('join');
 const player = find('player');
 const loadMore = find('load-more');
+const views = document.querySelectorAll('nav button');
 const storageKey = 'usce-player-token';
 let token = sessionStorage.getItem(storageKey) || '';
 let snapshotId = '';
-let songs = [];
+let songCount = 0;
 let room = [];
 let roomTimer;
 let searchTimer;
+let statusTimer;
 let catalogSequence = 0;
+let roomSequence = 0;
+let invitation = new URLSearchParams(location.hash.slice(1)).get('room');
 
 const messages = {
   join_required: 'This room ended. Get a new room code from UltraStar.',
   room_code_invalid: 'That room code did not match.',
   room_full: 'The room is full.',
-  request_limit: 'The request limit has been reached.',
+  request_limit: 'The request limit has been reached. Try again after a song leaves the queue.',
   vote_limit: 'This request cannot accept more votes.',
   request_unavailable: 'This request is no longer open for voting.',
   song_unavailable: 'This song is no longer available.',
@@ -32,14 +36,41 @@ async function api(route, args = {}) {
   });
   const data = await response.json();
   if (!response.ok || data.error) {
-    if (response.status === 401) leaveRoom();
+    if (response.status === 401 && headers.Authorization === `Bearer ${token}`) leaveRoom();
     throw new Error(data.error || 'request_failed');
   }
   return data;
 }
 
+function notify(message, duration = 5000) {
+  clearTimeout(statusTimer);
+  status.textContent = message;
+  if (message) statusTimer = setTimeout(() => { status.textContent = ''; }, duration);
+}
+
 function showError(error) {
-  status.textContent = messages[error.message] || 'Could not reach the room. Try again.';
+  notify(messages[error.message] || 'Could not reach the room. Try again.');
+}
+
+function showView(selected) {
+  for (const button of views) {
+    button.setAttribute('aria-pressed', button === selected);
+    find(button.getAttribute('aria-controls')).hidden = button !== selected;
+  }
+  window.scrollTo(0, 0);
+}
+
+for (const button of views) button.onclick = () => showView(button);
+
+function stage(label, title, artist) {
+  find('stage-label').textContent = label;
+  find('playing').textContent = title;
+  find('artist').textContent = artist;
+}
+
+function showPlaying(song) {
+  if (song) stage('Now playing', song.title, song.artist);
+  else stage('Karaoke room', 'Pick a song', 'The host approves requests before they join the queue.');
 }
 
 function leaveRoom() {
@@ -48,74 +79,145 @@ function leaveRoom() {
   token = '';
   sessionStorage.removeItem(storageKey);
   catalogSequence++;
-  songs = [];
+  roomSequence++;
   room = [];
-  snapshotId = '';
   player.hidden = true;
   join.hidden = false;
+  find('connection').hidden = true;
+  stage('Karaoke room', 'Join the room', 'Request songs and vote for your favorites.');
+  if (invitation) join.requestSubmit();
+  else notify(messages.join_required);
 }
 
-function row(text, label, action) {
+function element(tag, className, text = '') {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function row(song, subtitle, position) {
   const item = document.createElement('li');
-  const caption = document.createElement('span');
-  caption.textContent = text;
-  item.append(caption);
-  if (action) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        await action();
-        status.textContent = '';
-      } catch (error) {
-        showError(error);
-      } finally {
-        button.disabled = false;
-      }
-    };
-    item.append(button);
+  if (position) {
+    item.append(element('span', 'position', position));
+  } else {
+    const record = element('span', 'record');
+    record.dataset.color = (song.title || '').split('').reduce((sum, c) => sum + c.charCodeAt(0), 0) % 5;
+    item.append(record);
   }
+  const caption = element('span', 'track', song.title || 'Song unavailable');
+  if (subtitle) caption.append(element('small', '', subtitle));
+  item.append(caption);
   return item;
+}
+
+function actionButton(label, title, action) {
+  const button = element('button', '', label);
+  button.type = 'button';
+  button.setAttribute('aria-label', `${label} ${title}`);
+  button.onclick = async () => {
+    // Native disabled drops keyboard focus before a vote can move the row.
+    if (button.hasAttribute('aria-disabled')) return;
+    button.setAttribute('aria-disabled', 'true');
+    const session = token;
+    try {
+      await action();
+    } catch (error) {
+      if (session === token) showError(error);
+    } finally {
+      button.removeAttribute('aria-disabled');
+    }
+  };
+  return button;
 }
 
 function drawRoom() {
   const queue = room.filter(item => item.approved);
   const requests = room.filter(item => !item.approved).sort((a, b) => b.votes - a.votes);
-  find('queue').replaceChildren(...(queue.length ? queue.map(item => row(item.title || 'Song unavailable')) : [row('No approved songs.')]));
-  find('requests').replaceChildren(...(requests.length ? requests.map(item => {
-    if (!item.available) return row('Song unavailable');
-    const voted = item.voted;
-    return row(`${item.title} · ${item.votes} ${item.votes === 1 ? 'vote' : 'votes'}`,
-      voted ? 'Remove vote' : 'Vote', async () => {
-        applyRoom(await api('vote', { id: item.id, active: !voted }));
-      });
-  }) : [row('No pending requests.')]));
+  find('queue-count').textContent = queue.length;
+  find('request-count').textContent = requests.length;
+  find('queue').replaceChildren(...queue.map((item, i) => row(item, '', i + 1)));
+  if (!queue.length) find('queue').append(element('li', 'empty', 'Songs will appear here when the host approves them.'));
+
+  const focused = document.activeElement.dataset.request;
+  find('requests').replaceChildren(...requests.map(item => {
+    if (!item.available) return row(item);
+    const entry = row(item, `${item.votes} ${item.votes === 1 ? 'vote' : 'votes'}`);
+    const button = actionButton(item.voted ? 'Remove vote' : 'Vote', item.title, async () => {
+      await updateRoom('vote', { id: item.id, active: !item.voted });
+    });
+    button.dataset.request = item.id;
+    button.setAttribute('aria-pressed', item.voted);
+    entry.append(button);
+    return entry;
+  }));
+  if (!requests.length) find('requests').append(element('li', 'empty', 'No requests yet. Be the first to request a song.'));
+  if (focused) find('requests').querySelector(`[data-request="${focused}"]`)?.focus();
+  updateSongStates();
 }
 
-function applyRoom(data) {
-  room = data.requests;
-  find('playing').textContent = data.playing
-    ? `Now playing: ${data.playing.title} · ${data.playing.artist}` : 'No song is playing.';
-  drawRoom();
+function connection(text, online = false) {
+  find('connection').hidden = false;
+  find('connection').classList.toggle('online', online);
+  find('connection').textContent = text;
+}
+
+// Keep polling from overwriting a newer vote or request with an older snapshot.
+async function updateRoom(route = 'room', args) {
+  const sequence = ++roomSequence;
+  const data = await api(route, args);
+  if (sequence !== roomSequence) return;
+  invitation = null;
+  connection('In room', true);
+  showPlaying(data.playing);
+  if (JSON.stringify(room) !== JSON.stringify(data.requests)) {
+    room = data.requests;
+    drawRoom();
+  }
 }
 
 async function refreshRoom() {
+  const session = token;
   try {
-    applyRoom(await api('room'));
+    await updateRoom();
   } catch (error) {
-    showError(error);
+    if (session === token) connection('Reconnecting…');
   }
-  if (token) roomTimer = setTimeout(refreshRoom, 4000);
+  if (session === token) roomTimer = setTimeout(refreshRoom, 4000);
 }
 
-function drawSongs() {
-  find('songs').replaceChildren(...(songs.length ? songs.map(song =>
-    row(`${song.title} · ${song.artist}`, 'Request', async () => {
-      await api('request', { catalogKey: song.catalogKey });
-      applyRoom(await api('room'));
-    })) : [row('No matching songs.')]));
+function updateSongStates() {
+  const requested = new Map(room.map(item => [item.catalogKey, item]));
+  for (const entry of find('songs').children) {
+    const item = requested.get(entry.dataset.key);
+    entry.querySelector('button').hidden = !!item;
+    const state = entry.querySelector('.state');
+    state.hidden = !item;
+    if (item) state.textContent = item.approved ? 'In queue' : 'Requested';
+  }
+}
+
+function songRow(song) {
+  const entry = row(song, song.artist);
+  entry.dataset.key = song.catalogKey;
+  const button = actionButton('Request', `${song.title} by ${song.artist}`, async () => {
+    const session = token;
+    await api('request', { catalogKey: song.catalogKey });
+    if (session !== token) return;
+    notify('Request sent to the host', 2200);
+    await updateRoom();
+  });
+  entry.append(button, element('span', 'state'));
+  return entry;
+}
+
+function resetSongs() {
+  ++catalogSequence;
+  snapshotId = '';
+  songCount = 0;
+  find('songs').replaceChildren();
+  find('results').textContent = 'Finding songs…';
+  loadMore.hidden = true;
 }
 
 async function loadSongs() {
@@ -125,38 +227,55 @@ async function loadSongs() {
   try {
     let data;
     try {
-      data = await api('catalog', { query, offset: songs.length, snapshotId });
+      data = await api('catalog', { query, offset: songCount, snapshotId });
     } catch (error) {
       if (sequence !== catalogSequence) return;
       if (error.message !== 'snapshot_changed') throw error;
       snapshotId = '';
-      songs = [];
+      songCount = 0;
+      find('songs').replaceChildren();
       data = await api('catalog', { query });
     }
     if (sequence !== catalogSequence) return;
     snapshotId = data.snapshotId;
-    songs.push(...data.songs);
-    drawSongs();
-    loadMore.hidden = songs.length >= data.total;
+    songCount += data.songs.length;
+    find('songs').append(...data.songs.map(songRow));
+    updateSongStates();
+    find('results').textContent = data.total
+      ? `${data.total.toLocaleString()} ${data.total === 1 ? 'song' : 'songs'}`
+      : query ? 'No matches. Try a different title or artist.' : 'No songs in this room yet.';
+    loadMore.textContent = 'Load more songs';
+    loadMore.hidden = songCount >= data.total;
   } catch (error) {
-    if (sequence === catalogSequence) showError(error);
+    if (sequence === catalogSequence) {
+      find('results').textContent = 'Could not load songs.';
+      loadMore.textContent = 'Try again';
+      loadMore.hidden = false;
+    }
   } finally {
     if (sequence === catalogSequence) loadMore.disabled = false;
   }
 }
 
 function enterRoom() {
-  status.textContent = '';
+  notify('');
   join.hidden = true;
   player.hidden = false;
+  connection('Connecting…');
+  showPlaying(null);
+  showView(views[0]);
+  resetSongs();
+  drawRoom();
   refreshRoom();
   loadSongs();
 }
 
 join.onsubmit = async event => {
   event.preventDefault();
+  invitation = null;
   const button = join.querySelector('button');
   button.disabled = true;
+  button.textContent = 'Joining…';
   try {
     const { token: nextToken } = await api('join', { code: find('code').value.trim().toUpperCase() });
     token = nextToken;
@@ -166,22 +285,19 @@ join.onsubmit = async event => {
     showError(error);
   } finally {
     button.disabled = false;
+    button.textContent = 'Join room';
   }
 };
 
 loadMore.onclick = loadSongs;
 find('search').oninput = () => {
   clearTimeout(searchTimer);
-  ++catalogSequence;
-  snapshotId = '';
-  songs = [];
-  loadMore.hidden = true;
+  resetSongs();
   searchTimer = setTimeout(loadSongs, 220);
 };
-const roomCode = new URLSearchParams(location.hash.slice(1)).get('room');
-if (roomCode) {
-  find('code').value = roomCode;
+if (invitation) {
+  find('code').value = invitation;
   history.replaceState(null, '', location.pathname);
 }
 if (token) enterRoom();
-else if (roomCode) join.requestSubmit();
+else if (invitation) join.requestSubmit();

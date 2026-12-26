@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121019">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
   <title>UltraStar Player Room</title>
   <link rel="stylesheet" href="/room.css">
@@ -10,31 +11,72 @@
 </head>
 <body>
   <main>
-    <h1>UltraStar Player Room</h1>
-    <p id="status" role="status"></p>
+    <header>
+      <h1>
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <path fill="currentColor" d="M18 0Q20 16 36 18Q20 20 18 36Q16 20 0 18Q16 16 18 0"/>
+          <path stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M6 6v4m24 16v4M2 7v2m32 18v2"/>
+        </svg>
+        UltraStar<span class="sr"> Player Room</span>
+      </h1>
+      <span id="connection" hidden></span>
+    </header>
+    <div class="stage">
+      <svg class="mic" viewBox="0 0 160 160" aria-hidden="true">
+        <g fill="none" stroke="#ffd5ff" opacity=".24">
+          <circle cx="106" cy="76" r="59"/><circle cx="106" cy="76" r="70"/><circle cx="106" cy="76" r="81"/>
+        </g>
+        <g transform="rotate(37 84 80)" stroke="#311942" stroke-width="4" stroke-linejoin="round">
+          <path fill="none" d="M84 133q0 30 31 18t40 12"/>
+          <path fill="#ff897f" d="M66 69h36l-7 67H73z"/>
+          <path fill="#ffccc1" stroke="none" d="M70 79h10l-1 54h-4z"/>
+          <path stroke-linecap="round" d="M88 93v10"/>
+          <circle cx="84" cy="52" r="31" fill="#ffebca"/>
+          <path fill="#ffae96" d="M53 52h62a31 31 0 0 1-62 0Z"/>
+          <path stroke-linecap="round" stroke-width="3" d="M67 41h.1m8-7h.1m1 7h.1m8-7h.1m1 7h.1m8-7h.1m1 7h.1m8 0h.1"/>
+          <rect x="50" y="49" width="68" height="8" rx="4" fill="#faf0ff"/>
+        </g>
+        <path fill="#ffedb9" d="M44 22q1 14 13 15-12 1-13 15-1-14-13-15 12-1 13-15M130 95q1 10 10 11-9 1-10 11-1-10-10-11 9-1 10-11M25 77l3 6-3 6-3-6z"/>
+      </svg>
+      <p class="eyebrow" id="stage-label">Karaoke room</p>
+      <h2 id="playing">Join the room</h2>
+      <p id="artist">Request songs and vote for your favorites.</p>
+    </div>
     <form id="join">
       <label for="code">Room code</label>
-      <input id="code" autocomplete="off" autocapitalize="characters" required>
+      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="hint" required>
+      <p id="hint">Use the code on the UltraStar screen or scan the host’s QR code.</p>
       <button>Join room</button>
     </form>
     <div id="player" hidden>
-      <p id="playing"></p>
-      <section aria-labelledby="queue-title">
-        <h2 id="queue-title">Up next</h2>
-        <ul id="queue"></ul>
+      <nav aria-label="Room views">
+        <button aria-controls="browse" aria-pressed="true">Songs</button>
+        <button aria-controls="pending" aria-pressed="false">Requests <span id="request-count"></span></button>
+        <button aria-controls="approved" aria-pressed="false">Queue <span id="queue-count"></span></button>
+      </nav>
+      <section id="browse" aria-label="Songs">
+        <label class="search">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+          </svg>
+          <span class="sr">Search by title or artist</span>
+          <input id="search" type="search" placeholder="Search by title or artist" autocomplete="off" maxlength="96">
+        </label>
+        <p id="results" role="status"></p>
+        <ul id="songs"></ul>
+        <button id="load-more" hidden>Load more songs</button>
       </section>
-      <section aria-labelledby="requests-title">
-        <h2 id="requests-title">Requests</h2>
+      <section id="pending" aria-labelledby="requests-title" hidden>
+        <h2 id="requests-title">Song requests</h2>
+        <p>Vote for your favorites. The host chooses which songs go in the queue.</p>
         <ul id="requests"></ul>
       </section>
-      <section aria-labelledby="songs-title">
-        <h2 id="songs-title">Songs</h2>
-        <label for="search">Filter by title or artist</label>
-        <input id="search" type="search" autocomplete="off" maxlength="96">
-        <ul id="songs"></ul>
-        <button id="load-more" type="button">Load more songs</button>
+      <section id="approved" aria-labelledby="queue-title" hidden>
+        <h2 id="queue-title">Up next</h2>
+        <ol id="queue"></ol>
       </section>
     </div>
+    <p id="status" role="status"></p>
   </main>
 </body>
 </html>
