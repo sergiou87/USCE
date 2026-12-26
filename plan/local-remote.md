@@ -154,7 +154,12 @@ the commits:
   scanned the owner QR from the windowed macOS game. The tester confirmed
   pairing and USCE persisted the owner session. The test exposed a usability
   issue with the small game controls, which now have a dedicated remote screen.
-  Physical Safari guest join and microphone scoring are still open.
+  On the iOS simulator, Safari opened the decoded player invitation and
+  successfully requested `USCE Phone Test`. The saved test score database also
+  contains a scored run for the fixture; attribution of that run is unconfirmed.
+  Approval with the redesigned remote and physical Safari acceptance are still
+  open. Run further automated UI checks in an isolated graphical session rather
+  than activating windows on the user's Mac desktop.
 - As requested for the desktop-first scope, first-boot Wi-Fi provisioning is
   deferred. The appliance profile works on a network already configured by the
   operating system.
