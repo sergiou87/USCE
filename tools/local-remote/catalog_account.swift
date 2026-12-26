@@ -1,4 +1,5 @@
 import AppKit
+import os
 import WebKit
 
 struct AccountRequest: Decodable {
@@ -9,6 +10,7 @@ struct AccountRequest: Decodable {
 
 let catalog = URL(string: "https://ultrastar-es.org/es/canciones")!
 let login = URL(string: "https://ultrastar-es.org/foro/ucp.php?mode=login")!
+private let log = Logger(subsystem: "org.ultrastar.usce", category: "catalog-account")
 
 func official(_ url: URL?) -> Bool {
     guard let url, let host = url.host else { return false }
@@ -67,6 +69,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         confirmingVerification = false
         canResumeLoginPage = false
         let interactive = request.action == "verify"
+        log.info("Starting account action \(request.action, privacy: .public), resuming page: \(resumeLogin)")
         deadline = Timer.scheduledTimer(withTimeInterval: interactive ? 120 : 15, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.finish(self.challenge || interactive ? "verification_required" : "site_unavailable")
@@ -88,8 +91,10 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.title = "UltraStar España — sign in or verify"
-        let done = NSButton(title: "Check catalog", target: self, action: #selector(checkCatalog))
-        let toolbar = NSStackView(views: [done])
+        let toolbar = NSStackView(views: [
+            NSButton(title: "Open login page", target: self, action: #selector(openLogin)),
+            NSButton(title: "Check catalog", target: self, action: #selector(checkCatalog)),
+        ])
         toolbar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         let content = NSView()
         window.contentView = content
@@ -116,11 +121,17 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         view.load(URLRequest(url: catalog))
     }
 
+    @objc private func openLogin() {
+        confirmingVerification = false
+        view.load(URLRequest(url: login))
+    }
+
     func windowWillClose(_ notification: Notification) {
         if request.action == "verify" { finish("verification_required") }
     }
 
     private func finish(_ state: String) {
+        log.info("Finished account action: \(state, privacy: .public)")
         canResumeLoginPage = request.action == "sign_in"
             && (state == "login_failed" || state == "verification_required" || state == "unexpected_page")
         navigation += 1
@@ -150,6 +161,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse {
             challenge = http.value(forHTTPHeaderField: "cf-mitigated")?.lowercased() == "challenge"
+            log.info("Account page HTTP status: \(http.statusCode), browser check: \(self.challenge)")
             if !official(http.url) { decisionHandler(.cancel); return }
         }
         decisionHandler(.allow)
@@ -173,17 +185,28 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 if (challenge || /^(just a moment|un momento|attention required)/i.test(document.title)) {
                   return { verification: true };
                 }
-                const urls = Array.from(document.links, link => new URL(link.href));
-                const logout = urls.find(url => url.origin === location.origin &&
-                  url.pathname === '/foro/ucp.php' && url.searchParams.get('mode') === 'logout');
+                let logout = '';
+                for (const link of document.querySelectorAll('a[href]')) {
+                  let url;
+                  try { url = new URL(link.href); } catch { continue; }
+                  if (url.origin === location.origin && url.pathname === '/foro/ucp.php' &&
+                      url.searchParams.get('mode') === 'logout') {
+                    logout = url.href;
+                    break;
+                  }
+                }
                 return {
-                  logout: logout?.href || '',
+                  logout,
                   login: location.pathname === '/foro/ucp.php' && !!document.querySelector('input[type=password]'),
                   catalog: /^\\/(es|en)\\/canciones\\/?$/.test(location.pathname)
                 };
                 """, contentWorld: .defaultClient) as? [String: Any]
             guard step == navigation else { return }
-            guard let result else { finish("unexpected_page"); return }
+            guard let result else {
+                log.info("Could not inspect the account page")
+                if request.action != "verify" { finish("unexpected_page") }
+                return
+            }
             if challenge || result["verification"] as? Bool == true {
                 challenge = true // Allow WebKit's normal page navigation to finish, or time out.
                 return
@@ -192,6 +215,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             let signedIn = official(logout)
             let loginForm = result["login"] as? Bool == true
             let onCatalog = result["catalog"] as? Bool == true
+            log.info("Account page: login form \(loginForm), catalog \(onCatalog), signed in \(signedIn)")
 
             switch request.action {
             case "sign_in":
@@ -212,8 +236,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 } else if onCatalog || loginForm { finish("signed_out") }
                 else { view.load(URLRequest(url: catalog)) }
             case "verify":
-                if signedIn { finish("signed_in") }
-                else if confirmingVerification && onCatalog { finish("signed_out") }
+                if confirmingVerification && onCatalog { finish(signedIn ? "signed_in" : "signed_out") }
             default:
                 if signedIn { finish("signed_in") }
                 else { finish(onCatalog || loginForm ? "signed_out" : "unexpected_page") }
@@ -229,22 +252,20 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         let step = navigation
         let submitted = try? await view.callAsyncJavaScript("""
             if (location.protocol !== 'https:' || !['ultrastar-es.org', 'www.ultrastar-es.org'].includes(location.hostname) ||
-                (location.port && location.port !== '443') || location.pathname !== '/foro/ucp.php' ||
-                new URL(location.href).searchParams.get('mode') !== 'login') return false;
+                (location.port && location.port !== '443') || location.pathname !== '/foro/ucp.php') return false;
             const user = document.querySelector('input[name=username]');
             const pass = document.querySelector('input[type=password][name=password]');
             const form = pass?.form;
             if (!form || user?.form !== form || form.method.toLowerCase() !== 'post') return false;
             const action = new URL(form.action);
-            if (action.origin !== location.origin || action.pathname !== '/foro/ucp.php') return false;
+            if (action.origin !== location.origin || action.pathname !== '/foro/ucp.php' ||
+                action.searchParams.get('mode') !== 'login') return false;
             const submit = form.querySelector('input[type=submit][name=login], button[type=submit][name=login]');
             if (!submit || submit.hasAttribute('formaction') || submit.hasAttribute('formmethod')) return false;
             user.value = username;
             pass.value = password;
-            setTimeout(() => {
-              try { form.requestSubmit(submit); }
-              finally { pass.value = ''; }
-            }, 0);
+            try { form.requestSubmit(submit); }
+            finally { pass.value = ''; }
             return true;
             """, arguments: ["username": username, "password": password], contentWorld: .defaultClient)
         if step == navigation && submitted as? Bool == false { finish("unexpected_page") }
@@ -253,7 +274,8 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     func webView(_ webView: WKWebView, didFailProvisionalNavigation: WKNavigation!, withError error: Error) {
         let error = error as NSError
         if deadline != nil && (error.domain != NSURLErrorDomain || error.code != NSURLErrorCancelled) {
-            finish("site_unavailable")
+            log.info("Account navigation failed with code \(error.code)")
+            if request.action != "verify" { finish("site_unavailable") }
         }
     }
 }
