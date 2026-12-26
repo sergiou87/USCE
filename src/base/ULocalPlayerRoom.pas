@@ -15,6 +15,7 @@ type
     CatalogKey: UTF8String;
     Volume: Integer;
     DeleteRevision: string;
+    InvitePlayers: Boolean;
   end;
 
   TLocalPlayerRoom = class(TThread)
@@ -722,6 +723,8 @@ begin
       Exit;
     end;
   end
+  else if Path = APIRoot + 'owner/invitePlayers' then
+    Command := rccUnknown
   else if Path = APIRoot + 'owner/musicVolume' then
   begin
     Value := Args.Find('volume');
@@ -768,6 +771,7 @@ begin
   FOwnerCommand.Command := Command;
   FOwnerCommand.Volume := Volume;
   FOwnerCommand.DeleteRevision := ChartRevision;
+  FOwnerCommand.InvitePlayers := Path = APIRoot + 'owner/invitePlayers';
   FCommandDeadline := GetTickCount64 + 1000;
   FCommandState := 'queued';
   ReplyJSON(Response, 202, TJSONObject.Create(['id', Int64(FCommandId)]));

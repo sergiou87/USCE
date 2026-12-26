@@ -7,6 +7,9 @@ request and vote for songs but cannot start playback. The owner approves and
 orders requests, starts songs, and can use the D-pad inside USCE. Use **F9** to
 revoke the paired owner from the game.
 
+From the paired owner app, tap **Invite players** to show the player QR on
+USCE's main menu or Network options screen. Close any open dialog first.
+
 The room uses TCP 8765 and the owner uses TLS on TCP 8766. Discovery uses UDP
 5353; the printed or QR address also works without discovery. On a machine
 with several network interfaces, `--local-remote <IPv4 address>` overrides

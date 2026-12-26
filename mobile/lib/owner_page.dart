@@ -181,6 +181,14 @@ class _OwnerPageState extends State<OwnerPage> {
     });
   }
 
+  Future<void> _invitePlayers() => _mutate((api) async {
+    await api.invitePlayers();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Player QR is on the UltraStar screen.')),
+    );
+  });
+
   Future<void> _changeVolume() async {
     final api = _api;
     if (api == null || _working) return;
@@ -367,6 +375,11 @@ class _OwnerPageState extends State<OwnerPage> {
                           ),
                     icon: const Icon(Icons.gamepad_outlined),
                     label: const Text('Open game remote'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _working ? null : _invitePlayers,
+                    icon: const Icon(Icons.qr_code),
+                    label: const Text('Invite players'),
                   ),
                   Text(
                     'Up next',

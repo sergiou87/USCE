@@ -165,6 +165,8 @@ class OwnerApi {
 
   Future<void> start(int id) => _command('start', {'id': id});
 
+  Future<void> invitePlayers() => _command('invitePlayers', {});
+
   Future<void> control(String command) =>
       _command('control', {'command': command});
 

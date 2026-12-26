@@ -141,6 +141,7 @@ def run_owner(dart, invitation, press, call_room, windows=False, torrent=None):
                     print(line)
                 assert phone.wait(timeout=5) == 0, 'Dart owner installation flow failed'
                 return
+            expect('Owner opened and dismissed the player invitation')
             expect('ready to start')
             expect('waiting for player setup')
             screen('player_setup')
@@ -288,12 +289,13 @@ def main():
                 song = catalog['songs'][0]
                 request = call('request', {'catalogKey': song['catalogKey']}, token)
                 assert call('room', {}, token)['requests'][0]['id'] == request['id']
-                try:
-                    call('owner/control', {'command': 'menu.select'}, token)
-                except HTTPError as error:
-                    assert error.code == 404
-                else:
-                    raise AssertionError('Guest API accepted an owner navigation command')
+                for route, payload in (('owner/control', {'command': 'menu.select'}), ('owner/invitePlayers', {})):
+                    try:
+                        call(route, payload, token)
+                    except HTTPError as error:
+                        assert error.code == 404
+                    else:
+                        raise AssertionError(f'Guest API accepted {route}')
                 print('Built USCE served the player UI and accepted a request for a scanned song')
                 if args.dart:
                     call_room = lambda: call('room', {}, token)

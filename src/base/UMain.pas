@@ -415,18 +415,20 @@ end;
 
 procedure HandleLocalRemoteCode(Value: Integer; Data: Pointer); forward;
 
-procedure OpenLocalRemoteCode(Owner: Boolean);
+function OpenLocalRemoteCode(Owner: Boolean; ShowError: Boolean = True): Boolean;
 var
   Link, RoomCode, Error: string;
   Modules: TBytes;
   Width: Integer;
   Port: Word;
 begin
+  Result := False;
   LocalPairingQR := False;
   if Owner then Link := LocalPlayerRoom.BeginOwnerPairing
   else Link := LocalPlayerRoom.PlayerLink;
   if Link = '' then
   begin
+    if not ShowError then Exit;
     LocalPlayerRoom.Status(Port, RoomCode, Error);
     if Error = 'bind_failed' then ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_BIND_FAILED'))
     else if Error = 'owner_bind_failed' then ScreenPopupInfo.ShowPopup(Language.Translate('LOCAL_REMOTE_OWNER_BIND_FAILED'))
@@ -442,6 +444,7 @@ begin
   else
     ScreenPopupInfo.ShowQRPopup(Format(Language.Translate('LOCAL_REMOTE_ROOM_LINK'), [Link]), Modules, Width,
       [Language.Translate('LOCAL_REMOTE_OWNER'), Language.Translate('LOCAL_REMOTE_CLOSE')], @HandleLocalRemoteCode);
+  Result := True;
 end;
 
 procedure HandleLocalRemoteCode(Value: Integer; Data: Pointer);
@@ -1200,6 +1203,16 @@ begin
   Reason := 'game_unavailable';
   try
     if LibraryLockdown.Active then Exit;
+    if Request.InvitePlayers then
+    begin
+      if ((Display.CurrentScreen <> @ScreenMain) and
+          (Display.CurrentScreen <> @ScreenOptionsNetwork)) or
+         not Display.CurrentScreen^.ShowFinish or Assigned(Display.NextScreen) or
+         Assigned(Display.NextScreenWithCheck) or ModalPopupOpen or
+         LocalPlayerRoom.LibraryMutationActive then Exit;
+      if OpenLocalRemoteCode(False, False) then Reason := '';
+      Exit;
+    end;
     if Request.DeleteRevision <> '' then
     begin
       if (Display.CurrentScreen <> @ScreenMain) or Assigned(Display.NextScreen) or ModalPopupOpen or

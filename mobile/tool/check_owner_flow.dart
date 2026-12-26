@@ -62,6 +62,18 @@ Future<void> main(List<String> args) async {
       }
       throw StateError('Song install did not finish');
     }
+    if (playingFlow) {
+      await api.invitePlayers();
+      try {
+        await api.invitePlayers();
+        throw StateError('Invite players replaced an open dialog');
+      } on OwnerApiException catch (error) {
+        if (error.code != 'game_unavailable') rethrow;
+      }
+      await api.control('menu.back');
+      stdout.writeln('Owner opened and dismissed the player invitation');
+      await stdout.flush();
+    }
     final request = (await api.requests()).single;
     await api.approve(request.id);
     if (!(await api.requests()).single.approved) {
