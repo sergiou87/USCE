@@ -46,3 +46,23 @@ If the helper is not present, the browser room and the owner controls still work
 
 See [the karaoke-box profile](../dists/karaoke-box/README.md) for fullscreen
 startup and the optional Linux service.
+
+## Windows package smoke test
+
+On a signed-in Windows desktop, extract the portable package and make sure
+another USCE instance is closed. With Python and Flutter available, run the
+following from the source checkout. The test copies the portable package into
+a temporary directory, uses a generated lyrics-only chart, and drives only the
+test game's window. It reads the invitations USCE writes to the clipboard.
+
+```powershell
+Push-Location mobile
+flutter pub get
+Pop-Location
+python tools/test_local_remote_game.py --game 'C:\path\to\portable\usce.exe' --dart 'C:\flutter\bin\cache\dart-sdk\bin\dart.exe'
+```
+
+The expected final screen is `song_select`, after `player_setup` and `singing`.
+Pass neither a DLL override nor a development DLL path: the test is meant to
+exercise the package as shipped. It requires an interactive Windows desktop
+for the SDL window and local pairing confirmation.

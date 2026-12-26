@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:ultrastar_finder/owner_api.dart';
 
 Future<void> main(List<String> args) async {
-  final playingFlow = args.length == 2 && args.first == '--game';
+  final windowsGame = args.length == 2 && args.first == '--windows-game';
+  final playingFlow = windowsGame || (args.length == 2 && args.first == '--game');
   final invitation = OwnerInvitation.parse(playingFlow ? args.last : args.single);
   final incorrect = OwnerApi(invitation.address, '0' * 64);
   try {
@@ -51,6 +52,7 @@ Future<void> main(List<String> args) async {
       if (setup != 'continue') {
         throw StateError('Player setup was not observed');
       }
+      if (windowsGame) await api.control('menu.left');
       await api.control('menu.select');
       stdout.writeln('waiting for song completion');
       await stdout.flush();

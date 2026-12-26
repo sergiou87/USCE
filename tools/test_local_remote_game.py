@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 import wave
@@ -31,6 +31,21 @@ def wait_for(description, check, timeout=15):
             return result
         time.sleep(.04)
     raise AssertionError(f'Timed out waiting for {description}')
+
+
+def read_invitation(read, owner):
+    value = read()
+    pattern = (r'https://127\.0\.0\.1:8766/#pin=[0-9a-f]{64}&code=[0-9A-F]{16}' if owner
+               else r'http://127\.0\.0\.1:8765/#room=[0-9A-F]{24}')
+    return value if value and re.fullmatch(pattern, value) else None
+
+
+def listener_ready():
+    try:
+        with urlopen('http://127.0.0.1:8765/', timeout=1) as page:
+            return b'UltraStar Player Room' in page.read()
+    except (URLError, TimeoutError):
+        return False
 
 
 def configure_local_keys(executable, runtime, environment):
@@ -71,10 +86,11 @@ def configure_local_keys(executable, runtime, environment):
     return press, invitation
 
 
-def run_owner(dart, invitation, press, call_room):
+def run_owner(dart, invitation, press, call_room, windows=False):
     lines = queue.Queue()
     last_room = None
-    with subprocess.Popen([dart, 'run', 'tool/check_owner_flow.dart', '--game', invitation],
+    mode = '--windows-game' if windows else '--game'
+    with subprocess.Popen([dart, 'run', 'tool/check_owner_flow.dart', mode, invitation],
                           cwd=ROOT / 'mobile', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True) as phone:
         def collect():
@@ -141,6 +157,11 @@ def run_owner(dart, invitation, press, call_room):
 
 
 def stage_game(game, library, runtime):
+    if sys.platform == 'win32':
+        if library:
+            raise ValueError('Pass the portable Windows package via --game, without --library')
+        shutil.copytree(game.parent, runtime, dirs_exist_ok=True)
+        return runtime / game.name
     if game.parent.name == 'MacOS' and game.parent.parent.name == 'Contents':
         bundle = game.parents[2]
         copy = runtime / bundle.name
@@ -161,10 +182,18 @@ def stage_game(game, library, runtime):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--game', type=Path, default=Path('game/usce'))
+    windows = sys.platform == 'win32'
+    parser.add_argument('--game', type=Path, default=Path('game/usce.exe' if windows else 'game/usce'))
     parser.add_argument('--library', type=Path, help='Native library to stage with an unpackaged game')
     parser.add_argument('--dart', help='Also complete the owner pairing and singing flow using this Dart SDK')
     args = parser.parse_args()
+    if windows and args.dart and not Path(args.dart).suffix:
+        # Python launches the Dart executable directly. On Windows a Flutter
+        # checkout's bin/dart is a batch wrapper, not the executable.
+        wrapper = Path(shutil.which(args.dart) or args.dart)
+        sdk = wrapper.parent / 'cache/dart-sdk/bin/dart.exe'
+        if sdk.is_file():
+            args.dart = str(sdk)
     game = args.game.resolve()
     with tempfile.TemporaryDirectory(prefix='usce-local-game-') as temp:
         root = Path(temp)
@@ -180,11 +209,16 @@ def main():
             audio.writeframes(b'\0\0' * (4 * 44100))
         environment = {**os.environ, 'HOME': str(root), 'XDG_CONFIG_HOME': str(root / 'config'),
                        'XDG_DATA_HOME': str(root / 'data'), 'SDL_AUDIODRIVER': 'dummy'}
-        # Do not depend on physical capture devices or saved player assignments.
-        (root / 'config.ini').write_text('[Game]\nLocalPlayers=-1\n', encoding='utf-8')
+        # Windows SDL may report a dummy capture device. With zero local players
+        # the selector starts at Phones only; one Left selects Lyrics only.
+        (root / 'config.ini').write_text(f'[Game]\nLocalPlayers={0 if windows else -1}\n', encoding='utf-8')
+        if windows:
+            for name in ('APPDATA', 'LOCALAPPDATA', 'USERPROFILE'):
+                environment[name] = str(root)
+            environment['SDL_WINDOWS_DISABLE_THREAD_NAMING'] = '1'
         lines = queue.Queue()
         tail = deque(maxlen=20)
-        if args.dart:
+        if args.dart and not windows:
             press, captured_invitation = configure_local_keys(executable, runtime, environment)
         command = [str(executable), '-windowed', '--local-remote', '127.0.0.1',
                    '-songpath', str(songs), '-configfile', str(root / 'config.ini'),
@@ -200,7 +234,20 @@ def main():
 
             threading.Thread(target=collect, daemon=True).start()
             try:
-                link = lines.get(timeout=40)
+                if windows:
+                    from local_remote_win_input import WindowsGameInput
+
+                    inputs = WindowsGameInput(process)
+                    wait_for('the Windows SDL window', inputs.window, timeout=40)
+                    wait_for('the Windows player-room listener', listener_ready, timeout=40)
+                    inputs.press('F7')
+                    time.sleep(.35)
+                    inputs.press('Return')
+                    link = wait_for('the Windows player link', lambda: read_invitation(inputs.clipboard, False))
+                    if args.dart:
+                        inputs.press('Return')  # The player QR's default button opens owner pairing.
+                else:
+                    link = lines.get(timeout=40)
                 assert link is not None, f'USCE exited before publishing a room link: {process.poll()}'
                 invitation = urlsplit(link)
                 code = parse_qs(invitation.fragment)['room'][0]
@@ -233,16 +280,15 @@ def main():
                 if args.dart:
                     call_room = lambda: call('room', {}, token)
                     wait_for('main menu', lambda: call_room()['screen'] == 'main_menu')
-                    press('F8')
-
-                    def clipboard_invitation():
-                        if not captured_invitation.is_file():
-                            return None
-                        value = captured_invitation.read_text(encoding='ascii').strip()
-                        return value if re.fullmatch(r'https://127\.0\.0\.1:8766/#pin=[0-9a-f]{64}&code=[0-9A-F]{16}', value) else None
-
-                    invitation = wait_for('owner invitation', clipboard_invitation)
-                    run_owner(args.dart, invitation, press, call_room)
+                    if windows:
+                        press = inputs.press
+                        read_owner_link = inputs.clipboard
+                    else:
+                        press('F8')
+                        read_owner_link = lambda: captured_invitation.read_text(encoding='ascii').strip() \
+                            if captured_invitation.is_file() else None
+                    invitation = wait_for('owner invitation', lambda: read_invitation(read_owner_link, True))
+                    run_owner(args.dart, invitation, press, call_room, windows)
             except Exception:
                 print('\n'.join(line for line in tail if not line.startswith('Local player room: ')),
                       file=sys.stderr)
