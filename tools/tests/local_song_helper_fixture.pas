@@ -3,12 +3,40 @@ program LocalSongHelperFixture;
 {$MODE Delphi}
 {$H+}
 
-uses Classes, SysUtils;
+uses Classes, SysUtils, fpjson, jsonparser;
 
 var
   Upload: TStringList;
   Deadline: QWord;
+  Line, Action: string;
+  Request: TJSONData;
+  SignedIn: Boolean;
 begin
+  if ParamCount = 0 then
+  begin
+    SignedIn := False;
+    while not EOF do
+    begin
+      ReadLn(Line);
+      Request := GetJSON(Line);
+      try
+        Action := TJSONObject(Request).Get('action', '');
+        if Action = 'sign_in' then
+        begin
+          if (TJSONObject(Request).Get('username', '') <> 'fixture user') or
+            (TJSONObject(Request).Get('password', '') <> 'fixture "password"') then Halt(1);
+          SignedIn := True;
+        end
+        else if Action = 'sign_out' then SignedIn := False
+        else if Action <> 'status' then Halt(1);
+        if SignedIn then WriteLn('signed_in') else WriteLn('signed_out');
+        Flush(Output);
+      finally
+        Request.Free;
+      end;
+    end;
+    Halt(0);
+  end;
   if ParamStr(1) = '--trash' then
   begin
     if (ParamStr(3) <> '--revision') or (ParamStr(4) <> StringOfChar('a', 40)) or

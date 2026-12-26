@@ -322,7 +322,7 @@ end;
 
 procedure StartLocalPlayerRoom;
 var
-  Assets, LibraryPath, Address, HelperPath, SongFolder: string;
+  Assets, LibraryPath, Address, HelperPath, SongFolder, CatalogHelper: string;
   IPAddress: in_addr;
   Page, Script, Styles: RawByteString;
   SongRoots: TStringArray;
@@ -362,6 +362,10 @@ begin
     HelperPath := ExtractFilePath(LibraryPath) + 'usce-song-helper';
     {$IFDEF MSWINDOWS}HelperPath := HelperPath + '.exe';{$ENDIF}
   end;
+  CatalogHelper := '';
+  {$IFDEF DARWIN}
+  CatalogHelper := ExtractFilePath(LibraryPath) + 'usce-catalog-account';
+  {$ENDIF}
   SongFolder := '';
   if not Params.Song.IsSet and (SongPaths.Count > 0) then
   begin
@@ -385,7 +389,8 @@ begin
     LocalRoomRefreshRequested := False;
     LocalRoomRefreshAfter := 0;
     LocalPlayerRoom := TLocalPlayerRoom.Create(LibraryPath, Address, 8765, Page, Script, Styles,
-      IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json', HelperPath, SongFolder, SongRoots);
+      IncludeTrailingPathDelimiter(GetAppConfigDir(False)) + 'local-remote/owner.json', HelperPath, SongFolder,
+      SongRoots, CatalogHelper);
   except
     on E: Exception do Log.LogError(E.Message, 'Local Remote');
   end;

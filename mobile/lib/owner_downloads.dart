@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'catalog.dart';
 import 'owner_api.dart';
+import 'owner_catalog_account.dart';
 import 'server.dart' show DownloadJob, torrentLimit;
 
 class OwnerDownloadsPage extends StatefulWidget {
@@ -161,6 +162,17 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
                     'Song installation is unavailable on this USCE installation.',
                   ),
                 if (_message != null) Text(_message!),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => OwnerCatalogAccountPage(api: widget.api),
+                    ),
+                  ),
+                  icon: const Icon(Icons.person_outline),
+                  label: const Text('UltraStar España account'),
+                ),
+                const SizedBox(height: 12),
                 FilledButton.icon(
                   onPressed: canStart ? _openCatalog : null,
                   icon: const Icon(Icons.travel_explore),

@@ -160,6 +160,7 @@ uses
   ULocalRemoteDiscovery in 'base\ULocalRemoteDiscovery.pas',
   ULocalOwnerAccess  in 'base\ULocalOwnerAccess.pas',
   ULocalSongJobs     in 'base\ULocalSongJobs.pas',
+  ULocalCatalogAccount in 'base\ULocalCatalogAccount.pas',
   ULocalSongRequests in 'base\ULocalSongRequests.pas',
   ULocalPlayerRoom   in 'base\ULocalPlayerRoom.pas',
   URemoteSongSnapshot in 'base\URemoteSongSnapshot.pas',

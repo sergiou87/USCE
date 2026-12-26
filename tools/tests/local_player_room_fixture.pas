@@ -17,7 +17,7 @@ var
   HelperError: string;
 begin
   Room := TLocalPlayerRoom.Create(ParamStr(1), '127.0.0.1', 0, 'room HTML', 'room JS', 'room CSS',
-    ParamStr(2), ParamStr(3), ParamStr(4), [ParamStr(4)]);
+    ParamStr(2), ParamStr(3), ParamStr(4), [ParamStr(4)], ParamStr(3));
   try
     Songs := TJSONArray.Create;
     try

@@ -1,0 +1,174 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'owner_api.dart';
+
+class OwnerCatalogAccountPage extends StatefulWidget {
+  const OwnerCatalogAccountPage({super.key, required this.api});
+
+  final OwnerApi api;
+
+  @override
+  State<OwnerCatalogAccountPage> createState() =>
+      _OwnerCatalogAccountPageState();
+}
+
+class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
+  final _form = GlobalKey<FormState>();
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  String _state = 'unknown';
+  bool _working = true;
+  bool _signedIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _run('status');
+  }
+
+  Future<void> _run(String action, {String? username, String? password}) async {
+    setState(() => _working = true);
+    var state = 'site_unavailable';
+    try {
+      try {
+        await widget.api.catalogAccountAction(
+          action,
+          username: username,
+          password: password,
+        );
+      } on OwnerApiException catch (error) {
+        if (error.code != 'catalog_account_busy' || action != 'status') rethrow;
+      } finally {
+        username = null;
+        password = null;
+      }
+      final timer = Stopwatch()..start();
+      while (mounted && timer.elapsed < const Duration(seconds: 40)) {
+        state = await widget.api.catalogAccount();
+        if (state != 'working') break;
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+      }
+      if (state == 'working') state = 'site_unavailable';
+    } on OwnerApiException catch (error) {
+      state = switch (error.code) {
+        'catalog_account_unavailable' || 'not_found' => 'unavailable',
+        'catalog_account_busy' => 'busy',
+        'invalid_credentials' || 'invalid_body' => 'invalid_credentials',
+        _ => 'site_unavailable',
+      };
+    } on Exception {
+      state = 'site_unavailable';
+    } finally {
+      if (mounted) {
+        setState(() {
+          _state = state;
+          if (state == 'signed_in' || state == 'signed_out') {
+            _signedIn = state == 'signed_in';
+          }
+          _working = false;
+        });
+      }
+    }
+  }
+
+  void _signIn() {
+    if (_working || !_form.currentState!.validate()) return;
+    final username = _username.text.trim();
+    final password = _password.text;
+    _password.clear();
+    FocusScope.of(context).unfocus();
+    _run('sign_in', username: username, password: password);
+  }
+
+  String get _message => switch (_state) {
+    'signed_in' => 'Signed in on the UltraStar computer.',
+    'signed_out' => 'Signed out.',
+    'unavailable' =>
+      'This USCE installation does not support signing in on the server.',
+    'verification_required' =>
+      'UltraStar España requested browser verification. This sign-in could not finish from the app.',
+    'login_failed' =>
+      'UltraStar España did not sign you in. Check your credentials and try again.',
+    'logout_failed' =>
+      'UltraStar España did not sign you out. Please try again.',
+    'invalid_credentials' =>
+      'Enter a username and password of a supported length.',
+    'busy' => 'Another sign-in operation is running. Check again in a moment.',
+    _ => 'Could not check the UltraStar España account. Try again.',
+  };
+
+  @override
+  void dispose() {
+    _username.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('UltraStar España account')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('This account is used by USCE on the computer.'),
+          const SizedBox(height: 12),
+          if (_working) const LinearProgressIndicator(),
+          Semantics(
+            liveRegion: true,
+            child: Text(_working ? 'Contacting UltraStar España…' : _message),
+          ),
+          const SizedBox(height: 16),
+          if (_signedIn && _state != 'unavailable')
+            FilledButton.tonal(
+              onPressed: _working ? null : () => _run('sign_out'),
+              child: const Text('Sign out'),
+            )
+          else if (_state != 'unavailable')
+            Form(
+              key: _form,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    controller: _username,
+                    enabled: !_working,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'Username'),
+                    validator: (value) => (value ?? '').trim().isEmpty
+                        ? 'Enter your username.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _password,
+                    enabled: !_working,
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Password'),
+                    validator: (value) =>
+                        (value ?? '').isEmpty ? 'Enter your password.' : null,
+                    onFieldSubmitted: (_) => _signIn(),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: _working ? null : _signIn,
+                    child: const Text('Sign in'),
+                  ),
+                ],
+              ),
+            ),
+          if (_state != 'unavailable')
+            TextButton(
+              onPressed: _working ? null : () => _run('status'),
+              child: const Text('Check account status'),
+            ),
+        ],
+      ),
+    ),
+  );
+}

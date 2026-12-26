@@ -412,6 +412,11 @@ macos-app: all
 
 # Copy the resources. 
 	$(MAKE) install-all INSTALL_DATADIR=$(macos_bundle_path)/Resources bindir=$(macos_bundle_path)/MacOS
+	@if xcrun --sdk macosx --find swiftc >/dev/null 2>&1 && \
+	  test "$$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 14; then \
+	  MACOSX_DEPLOYMENT_TARGET=14.0 xcrun --sdk macosx swiftc -O \
+	    tools/local-remote/catalog_account.swift -o $(macos_bundle_path)/MacOS/usce-catalog-account; \
+	fi
 
 # Create the song directory. 
 	$(MKDIR) $(macos_bundle_path)/Resources/songs

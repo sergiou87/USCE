@@ -167,6 +167,19 @@ class OwnerApi {
 
   Future<void> invitePlayers() => _command('invitePlayers', {});
 
+  Future<String> catalogAccount() async =>
+      (await _post('catalogAccount'))['state'] as String;
+
+  Future<void> catalogAccountAction(
+    String action, {
+    String? username,
+    String? password,
+  }) async => _post('catalogAccountAction', {
+    'action': action,
+    'username': ?username,
+    'password': ?password,
+  });
+
   Future<void> control(String command) =>
       _command('control', {'command': command});
 

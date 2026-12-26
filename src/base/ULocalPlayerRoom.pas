@@ -6,7 +6,7 @@ unit ULocalPlayerRoom;
 interface
 
 uses Classes, SysUtils, fpjson, ULocalHTTP, ULocalOwnerAccess, ULocalSongRequests,
-  ULocalSongJobs, URemoteControl, URemoteSongSnapshot;
+  ULocalSongJobs, ULocalCatalogAccount, URemoteControl, URemoteSongSnapshot;
 
 type
   TLocalOwnerCommand = record
@@ -25,6 +25,7 @@ type
     FHTTP: TLocalHTTP;
     FOwner: TLocalOwnerAccess;
     FJobs: TLocalSongJobs;
+    FCatalogAccount: TLocalCatalogAccount;
     FSongs, FPublicSongs: TRemoteSongSnapshot;
     FSongTitles, FPlayerTokens: TStringList;
     FRequests: TLocalSongRequests;
@@ -54,7 +55,8 @@ type
   public
     constructor Create(const LibraryPath, Address: string; Port: Word;
       const Page, Script, Styles: string; const OwnerStatePath: string = '';
-      const HelperPath: string = ''; const SongFolder: string = ''; const SongRoots: TStringArray = nil);
+      const HelperPath: string = ''; const SongFolder: string = ''; const SongRoots: TStringArray = nil;
+      const CatalogHelper: string = '');
     destructor Destroy; override;
     procedure RequestStop;
     function PublishSongs(Songs: TJSONArray): Boolean;
@@ -130,7 +132,8 @@ begin
 end;
 
 constructor TLocalPlayerRoom.Create(const LibraryPath, Address: string; Port: Word;
-  const Page, Script, Styles, OwnerStatePath, HelperPath, SongFolder: string; const SongRoots: TStringArray);
+  const Page, Script, Styles, OwnerStatePath, HelperPath, SongFolder: string; const SongRoots: TStringArray;
+  const CatalogHelper: string);
 begin
   inherited Create(True);
   InitCriticalSection(FLock);
@@ -138,6 +141,8 @@ begin
   FHTTP := TLocalHTTP.Create;
   if OwnerStatePath <> '' then FOwner := TLocalOwnerAccess.Create(FHTTP, OwnerStatePath);
   if HelperPath <> '' then FJobs := TLocalSongJobs.Create(HelperPath, SongFolder, SongRoots);
+  if (CatalogHelper <> '') and FileExists(CatalogHelper) then
+    FCatalogAccount := TLocalCatalogAccount.Create(CatalogHelper);
   FSongs := TRemoteSongSnapshot.Create;
   FPublicSongs := TRemoteSongSnapshot.Create;
   FSongTitles := TStringList.Create;
@@ -160,6 +165,7 @@ destructor TLocalPlayerRoom.Destroy;
 begin
   RequestStop;
   WaitFor;
+  FCatalogAccount.Free;
   FJobs.Free;
   FRequests.Free;
   FPlayerTokens.Free;
@@ -587,12 +593,13 @@ end;
 
 procedure TLocalPlayerRoom.RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
 var
-  Token, Reason: string;
+  Token, Reason, Action, Username, Password: string;
   ChartRevision: string;
   Value: TJSONData;
   Id: Cardinal;
   Song: TLocalSongRequest;
   Command: TRemoteControlCommand;
+  AccountRequest: TJSONObject;
   Direction, Volume: Integer;
 begin
   if FRevoking then
@@ -623,6 +630,59 @@ begin
   if (Copy(Bearer, 1, 7) <> 'Bearer ') or not FOwner.Authorized(Copy(Bearer, 8, MaxInt)) then
   begin
     Fail(Response, 401, 'owner_pairing_required');
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/catalogAccount' then
+  begin
+    if FCatalogAccount = nil then Reason := 'unavailable' else Reason := FCatalogAccount.State;
+    ReplyJSON(Response, 200, TJSONObject.Create(['state', Reason]));
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/catalogAccountAction' then
+  begin
+    if FCatalogAccount = nil then
+    begin
+      Fail(Response, 503, 'catalog_account_unavailable');
+      Exit;
+    end;
+    Action := Args.Get('action', '');
+    AccountRequest := TJSONObject.Create(['action', Action]);
+    try
+      if Action = 'sign_in' then
+      begin
+        Value := Args.Find('username');
+        if (Value = nil) or (Value.JSONType <> jtString) then
+        begin
+          Fail(Response, 400, 'invalid_credentials');
+          Exit;
+        end;
+        Value := Args.Find('password');
+        if (Value = nil) or (Value.JSONType <> jtString) then
+        begin
+          Fail(Response, 400, 'invalid_credentials');
+          Exit;
+        end;
+        Username := Args.Get('username', '');
+        Password := Args.Get('password', '');
+        if (Trim(Username) = '') or (Password = '') then
+        begin
+          Fail(Response, 400, 'invalid_credentials');
+          Exit;
+        end;
+        AccountRequest.Add('username', Username);
+        AccountRequest.Add('password', Password);
+      end
+      else if (Action <> 'status') and (Action <> 'sign_out') then
+      begin
+        Fail(Response, 400, 'invalid_catalog_action');
+        Exit;
+      end;
+      if FCatalogAccount.Enqueue(AccountRequest.AsJSON) then
+        ReplyJSON(Response, 202, TJSONObject.Create(['state', 'working']))
+      else Fail(Response, 409, 'catalog_account_busy');
+    finally
+      AccountRequest.Free;
+    end;
     Exit;
   end;
   if Path = APIRoot + 'owner/downloads' then
@@ -855,7 +915,8 @@ begin
     Exit;
   end;
   Bytes := FHTTP.Body(Request, Length);
-  if (Length = 0) or (Length > 512) then
+  if (Length = 0) or ((Length > 512) and
+    (not Owner or (Path <> APIRoot + 'owner/catalogAccountAction') or (Length > 1024))) then
   begin
     Fail(Response, 400, 'invalid_body');
     Exit;

@@ -119,6 +119,27 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert status == 200
             owner = paired['token']
             assert owner_call('complete', claim)[0] == 403
+            credentials = {'action': 'sign_in', 'username': 'fixture user', 'password': 'fixture "password"'}
+            assert call('owner/catalogAccountAction', credentials, player)[0] == 404
+            assert owner_call('catalogAccountAction', credentials, player)[0] == 401
+            assert owner_call('catalogAccountAction', {'action': 'sign_in'}, owner)[0] == 400
+
+            def account_action(args, expected):
+                assert owner_call('catalogAccountAction', args, owner) == (202, {'state': 'working'})
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    status, data = owner_call('catalogAccount', {}, owner)
+                    assert status == 200
+                    if data['state'] != 'working':
+                        assert data == {'state': expected}
+                        return
+                    time.sleep(.025)
+                raise AssertionError('Catalog account action did not finish')
+
+            account_action({'action': 'status'}, 'signed_out')
+            account_action(credentials, 'signed_in')
+            account_action({'action': 'status'}, 'signed_in')
+            account_action({'action': 'sign_out'}, 'signed_out')
             assert owner_call('start', request, owner)[0] == 409
             assert owner_call('approve', request, owner)[1]['requests'][0]['approved']
             status, command = owner_call('start', request, owner)
@@ -215,7 +236,7 @@ def main():
         run_room(Path(output) / ('local_player_room_fixture' + extension), args.library.resolve(),
                  Path(output) / 'state' / 'owner.json', Path(output) / ('local_song_helper_fixture' + extension),
                  args.dart, root / 'mobile')
-        print('Local player room: guest voting, pinned TLS, local owner confirmation, approved start, '
+        print('Local player room: guest voting, pinned TLS, local owner confirmation, catalog account, approved start, '
               'download worker, catalog refresh and shutdown passed')
 
 
