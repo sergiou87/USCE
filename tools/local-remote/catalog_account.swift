@@ -26,6 +26,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private var navigation = 0
     private var window: NSWindow?
     private var confirmingVerification = false
+    private var canResumeLoginPage = false
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -58,17 +59,23 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     }
 
     private func start(_ request: AccountRequest) {
+        let resumeLogin = request.action == "verify" && canResumeLoginPage && official(view.url)
         self.request = request
         attempted = false
         checkingLoginResult = false
         challenge = false
         confirmingVerification = false
+        canResumeLoginPage = false
         let interactive = request.action == "verify"
         deadline = Timer.scheduledTimer(withTimeInterval: interactive ? 120 : 15, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.finish(self.challenge || interactive ? "verification_required" : "site_unavailable")
         }
         if interactive { showVerificationWindow() }
+        if resumeLogin {
+            inspectPage()
+            return
+        }
         view.load(URLRequest(url: request.action == "sign_in" || interactive ? login : catalog))
     }
 
@@ -80,7 +87,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         )
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.title = "UltraStar España — browser verification"
+        window.title = "UltraStar España — sign in or verify"
         let done = NSButton(title: "Check catalog", target: self, action: #selector(checkCatalog))
         let toolbar = NSStackView(views: [done])
         toolbar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
@@ -114,11 +121,13 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     }
 
     private func finish(_ state: String) {
+        canResumeLoginPage = request.action == "sign_in"
+            && (state == "login_failed" || state == "verification_required" || state == "unexpected_page")
         navigation += 1
         deadline?.invalidate()
         deadline = nil
         request = AccountRequest(action: "", username: nil, password: nil)
-        view.stopLoading()
+        if !canResumeLoginPage { view.stopLoading() }
         if let window {
             window.delegate = nil
             view.removeFromSuperview()
@@ -151,6 +160,10 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     }
 
     func webView(_ webView: WKWebView, didFinish: WKNavigation!) {
+        inspectPage()
+    }
+
+    private func inspectPage() {
         guard deadline != nil, official(view.url) else { return }
         let step = navigation
         Task { @MainActor [weak self] in
@@ -184,7 +197,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             case "sign_in":
                 if signedIn { finish("signed_in"); return }
                 if attempted {
-                    if checkingLoginResult || onCatalog { finish("login_failed"); return }
+                    if loginForm || checkingLoginResult || onCatalog { finish("login_failed"); return }
                     // phpBB may return a forum page before the catalog reflects the session.
                     checkingLoginResult = true
                     view.load(URLRequest(url: catalog))
@@ -228,7 +241,10 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             if (!submit || submit.hasAttribute('formaction') || submit.hasAttribute('formmethod')) return false;
             user.value = username;
             pass.value = password;
-            form.requestSubmit(submit);
+            setTimeout(() => {
+              try { form.requestSubmit(submit); }
+              finally { pass.value = ''; }
+            }, 0);
             return true;
             """, arguments: ["username": username, "password": password], contentWorld: .defaultClient)
         if step == navigation && submitted as? Bool == false { finish("unexpected_page") }
