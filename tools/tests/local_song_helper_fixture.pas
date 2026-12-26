@@ -24,7 +24,7 @@ begin
         if Action = 'sign_in' then
         begin
           if (TJSONObject(Request).Get('username', '') <> 'fixture user') or
-            (TJSONObject(Request).Get('password', '') <> 'fixture "password"') then Halt(1);
+            (TJSONObject(Request).Get('password', '') <> 'fixture-"password"/with symbols') then Halt(1);
           SignedIn := True;
         end
         else if Action = 'sign_out' then SignedIn := False

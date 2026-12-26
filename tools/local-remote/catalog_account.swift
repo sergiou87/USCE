@@ -196,11 +196,13 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                     break;
                   }
                 }
+                const login = location.pathname === '/foro/ucp.php' && !!document.querySelector('input[type=password]');
+                const pageText = login ? document.body?.innerText || '' : '';
                 return {
                   logout,
-                  login: location.pathname === '/foro/ucp.php' && !!document.querySelector('input[type=password]'),
-                  invalidForm: /el formulario enviado no era válido|the submitted form was invalid/i.test(
-                    Array.from(document.querySelectorAll('.error')).map(node => node.textContent).join(' ')),
+                  login,
+                  invalidForm: /el formulario enviado no era válido|the submitted form was invalid/i.test(pageText),
+                  incorrectPassword: /ha especificado una contraseña incorrecta|you have specified an incorrect password/i.test(pageText),
                   catalog: /^\\/(es|en)\\/canciones\\/?$/.test(location.pathname)
                 };
                 """, contentWorld: .defaultClient) as? [String: Any]
@@ -225,6 +227,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 if signedIn { finish("signed_in"); return }
                 if attempted {
                     if result["invalidForm"] as? Bool == true { finish("login_form_invalid"); return }
+                    if result["incorrectPassword"] as? Bool == true { finish("password_rejected"); return }
                     if loginForm || checkingLoginResult || onCatalog { finish("login_failed"); return }
                     // phpBB may return a forum page before the catalog reflects the session.
                     checkingLoginResult = true

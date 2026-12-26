@@ -119,7 +119,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert status == 200
             owner = paired['token']
             assert owner_call('complete', claim)[0] == 403
-            credentials = {'action': 'sign_in', 'username': 'fixture user', 'password': 'fixture "password"'}
+            credentials = {'action': 'sign_in', 'username': 'fixture user', 'password': 'fixture-"password"/with symbols'}
             assert call('owner/catalogAccountAction', credentials, player)[0] == 404
             assert owner_call('catalogAccountAction', credentials, player)[0] == 401
             assert owner_call('catalogAccountAction', {'action': 'sign_in'}, owner)[0] == 400

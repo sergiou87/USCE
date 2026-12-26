@@ -117,6 +117,7 @@ begin
             // WKWebView may emit OS diagnostics as well as our result line.
             if (Reply = 'signed_in') or (Reply = 'signed_out') or (Reply = 'verification_required') or
               (Reply = 'login_failed') or (Reply = 'login_form_invalid') or
+              (Reply = 'password_rejected') or
               (Reply = 'logout_failed') or (Reply = 'unexpected_page') or
               (Reply = 'site_unavailable') then Exit(Reply);
           until False;

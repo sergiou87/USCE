@@ -159,6 +159,8 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
       'USCE could not confirm the sign-in. Try again or sign in directly on the Mac.',
     'login_form_invalid' =>
       'UltraStar España rejected the login form. Try again or sign in directly on the Mac.',
+    'password_rejected' =>
+      'UltraStar España says the password is incorrect. Edit the saved password and try again.',
     'logout_failed' =>
       'UltraStar España did not sign you out. Please try again.',
     'invalid_credentials' =>
