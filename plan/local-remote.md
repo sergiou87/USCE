@@ -211,8 +211,11 @@ On Apple Silicon macOS, a windowless WKWebView received a Cloudflare
 verification page (HTTP 403), followed by the normal catalog (HTTP 200) without
 input. The existing Flutter parser returned 30 title/artist pairs and reported
 that the browser was signed out. The same probe also reached the forum login
-form (HTTP 200). These observations don't establish that future verification
-will be automatic or that authenticated downloads work.
+form (HTTP 200). In the visible probe, the owner signed in directly on the
+site. Opening the catalog again in the same WKWebView returned HTTP 200,
+`signedIn: true`, and 30 title/artist pairs. These observations don't establish
+that future verification will be automatic, that login survives a helper
+restart, or that authenticated downloads work.
 
 From the repository root, run `swift tools/local-remote/catalog_probe.swift`
 on macOS 14 or newer. Use `--interactive --login` to sign in on the Mac in the
