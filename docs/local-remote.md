@@ -36,6 +36,8 @@ it to the built-in WebKit helper through a private pipe and doesn't save it on
 the Mac. The owner app remembers the last submitted credentials for the paired
 computer in iOS Keychain or encrypted Android storage. Use **Forget saved
 credentials** to remove them from the phone.
+USCE selects the site's **Remember me** option when available so the Mac's
+browser session can survive a restart.
 If the site requires an interactive browser check, choose **Continue on Mac**
 to open the same WebKit session. Complete the check there and choose
 **Check catalog**. In **Song management → Browse UltraStar España**, the owner

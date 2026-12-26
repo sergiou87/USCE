@@ -415,6 +415,11 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                   }
                 }
                 const login = location.pathname === '/foro/ucp.php' && !!document.querySelector('input[type=password]');
+                if (login && rememberLogin) {
+                  const form = document.querySelector('input[type=password][name=password]')?.form;
+                  const remember = form?.querySelector('input[type=checkbox][name=autologin]');
+                  if (remember && !remember.checked && !remember.matches(':disabled')) remember.click();
+                }
                 const pageText = login ? document.body?.innerText || '' : '';
                 return {
                   logout,
@@ -423,7 +428,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                   incorrectPassword: /ha especificado una contraseña incorrecta|you have specified an incorrect password/i.test(pageText),
                   catalog: /^\\/(es|en)\\/canciones\\/?$/.test(location.pathname)
                 };
-                """, contentWorld: .defaultClient) as? [String: Any]
+                """, arguments: ["rememberLogin": request.action == "verify"], contentWorld: .defaultClient) as? [String: Any]
             guard step == navigation else { return }
             guard let result else {
                 log.info("Could not inspect the account page")
@@ -505,10 +510,11 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 if (action.origin !== location.origin || action.pathname !== '/foro/ucp.php' ||
                     action.searchParams.get('mode') !== 'login') continue;
                 const user = form.querySelector('input[name=username]');
+                const remember = form.querySelector('input[type=checkbox][name=autologin]');
                 const submit = form.querySelector('input[type=submit][name=login], button[type=submit][name=login]');
                 if (ready(user) && ready(pass) && ready(submit) && !user.readOnly && !pass.readOnly &&
                     !submit.hasAttribute('formaction') && !submit.hasAttribute('formmethod') &&
-                    !submit.hasAttribute('formtarget')) return { user, pass, submit };
+                    !submit.hasAttribute('formtarget')) return { user, pass, remember, submit };
               }
               return null;
             };
@@ -517,7 +523,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
               if (verification()) return 'verification';
               const form = fields();
               if (form) {
-                const { user, pass, submit } = form;
+                const { user, pass, remember, submit } = form;
                 const fill = (field, value) => {
                   field.focus();
                   field.value = value;
@@ -527,6 +533,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 try {
                   fill(user, username);
                   fill(pass, password);
+                  if (remember && !remember.checked && !remember.matches(':disabled')) remember.click();
                   submit.focus();
                   if (verification()) return 'verification';
                   if (fields()?.submit !== submit) return false;
