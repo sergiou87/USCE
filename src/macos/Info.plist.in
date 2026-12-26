@@ -38,5 +38,11 @@
 	<string>Need camera access for webcam features.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Need microphone access for pitch analysis of the singer’s voice.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Local Remote lets phones on your network join the karaoke room and control UltraStar.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_usce-owner._tcp</string>
+	</array>
 </dict>
 </plist>
