@@ -170,6 +170,14 @@ class OwnerApi {
   Future<String> catalogAccount() async =>
       (await _post('catalogAccount'))['state'] as String;
 
+  Future<List<({String title, String artist})>> espanaCatalog() async {
+    final songs = (await _post('espanaCatalog'))['songs'] as List<dynamic>;
+    return [
+      for (final song in songs)
+        (title: song['title'] as String, artist: song['artist'] as String),
+    ];
+  }
+
   Future<void> catalogAccountAction(
     String action, {
     String? username,

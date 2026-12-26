@@ -217,6 +217,13 @@ site. Opening the catalog again in the same WKWebView returned HTTP 200,
 that future verification will be automatic, that login survives a helper
 restart, or that authenticated downloads work.
 
+On the iPhone 18 Pro simulator, submitting through the Flutter owner account
+page signed in to the live site on the Mac. The helper reported 30 title/artist
+pairs from the signed-in catalog, and the Flutter accessibility tree exposed
+both the signed-in state and a live result (Aitana, “Conexión psíquica”). The
+owner-only endpoint also passed the loopback API fixture, including clearing
+the snapshot on sign-out. This does not exercise torrent downloads.
+
 From the repository root, run `swift tools/local-remote/catalog_probe.swift`
 on macOS 14 or newer. Use `--interactive --login` to sign in on the Mac in the
 probe's dedicated browser profile, then choose **Catalog** to check the signed-in state.

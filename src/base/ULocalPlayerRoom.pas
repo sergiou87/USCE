@@ -638,6 +638,12 @@ begin
     ReplyJSON(Response, 200, TJSONObject.Create(['state', Reason]));
     Exit;
   end;
+  if Path = APIRoot + 'owner/espanaCatalog' then
+  begin
+    if FCatalogAccount = nil then Fail(Response, 503, 'catalog_account_unavailable')
+    else ReplyJSON(Response, 200, TJSONObject.Create(['songs', FCatalogAccount.Songs]));
+    Exit;
+  end;
   if Path = APIRoot + 'owner/catalogAccountAction' then
   begin
     if FCatalogAccount = nil then

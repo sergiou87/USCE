@@ -5,17 +5,17 @@ unit ULocalCatalogAccount;
 
 interface
 
-uses Classes, SysUtils, Process;
+uses Classes, SysUtils, Process, fpjson;
 
 type
   TLocalCatalogAccount = class(TThread)
   private
     FLock: TRTLCriticalSection;
     FWake: PRTLEvent;
-    FHelper, FPending, FState: string;
+    FHelper, FPending, FState, FCatalog: string;
     FBusy: Boolean;
     FChild: TProcess;
-    function RunHelper(const Payload: string): string;
+    function RunHelper(const Payload: string; out Catalog: string): string;
   protected
     procedure Execute; override;
   public
@@ -23,13 +23,12 @@ type
     destructor Destroy; override;
     function Enqueue(const Payload: string): Boolean;
     function State: string;
+    function Songs: TJSONArray;
   end;
 
 implementation
 
-{$IFDEF DARWIN}
-uses BaseUnix;
-{$ENDIF}
+uses jsonparser{$IFDEF DARWIN}, BaseUnix{$ENDIF};
 
 constructor TLocalCatalogAccount.Create(const Helper: string);
 begin
@@ -76,7 +75,44 @@ begin
   end;
 end;
 
-function TLocalCatalogAccount.RunHelper(const Payload: string): string;
+function TLocalCatalogAccount.Songs: TJSONArray;
+var
+  Snapshot: string;
+  Data, Row: TJSONData;
+  Title, Artist: string;
+  I: Integer;
+begin
+  EnterCriticalSection(FLock);
+  try
+    Snapshot := FCatalog;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+  Result := TJSONArray.Create;
+  if Snapshot = '' then Exit;
+  try
+    Data := GetJSON(Snapshot);
+  except
+    Exit;
+  end;
+  try
+    if not (Data is TJSONArray) then Exit;
+    for I := 0 to TJSONArray(Data).Count - 1 do
+    begin
+      if Result.Count >= 30 then Break;
+      Row := TJSONArray(Data).Items[I];
+      if not (Row is TJSONObject) then Continue;
+      Title := TJSONObject(Row).Get('title', '');
+      Artist := TJSONObject(Row).Get('artist', '');
+      if (Title <> '') and (Artist <> '') then
+        Result.Add(TJSONObject.Create(['title', Title, 'artist', Artist]));
+    end;
+  finally
+    Data.Free;
+  end;
+end;
+
+function TLocalCatalogAccount.RunHelper(const Payload: string; out Catalog: string): string;
 var
   Deadline: QWord;
   Request, Output, Reply: string;
@@ -84,6 +120,7 @@ var
   Count, Available, LineEnd: Integer;
 begin
   Result := 'site_unavailable';
+  Catalog := '';
   if Assigned(FChild) and not FChild.Running then FreeAndNil(FChild);
   try
     if not Assigned(FChild) then
@@ -114,6 +151,8 @@ begin
             if LineEnd = 0 then Break;
             Reply := Trim(Copy(Output, 1, LineEnd - 1));
             Delete(Output, 1, LineEnd);
+            if (Copy(Reply, 1, 8) = 'catalog:') and (Length(Reply) <= 32776) then
+              Catalog := Copy(Reply, 9, MaxInt);
             // WKWebView may emit OS diagnostics as well as our result line.
             if (Reply = 'signed_in') or (Reply = 'signed_out') or (Reply = 'verification_required') or
               (Reply = 'login_failed') or (Reply = 'login_form_invalid') or
@@ -121,7 +160,7 @@ begin
               (Reply = 'logout_failed') or (Reply = 'unexpected_page') or
               (Reply = 'site_unavailable') then Exit(Reply);
           until False;
-          if Length(Output) > 4096 then Output := '';
+          if Length(Output) > 33024 then Output := '';
         end;
       end
       else if not FChild.Running then Break
@@ -136,7 +175,7 @@ end;
 
 procedure TLocalCatalogAccount.Execute;
 var
-  Payload, Outcome: string;
+  Payload, Outcome, Catalog: string;
   {$IFDEF DARWIN}BlockedSignals: TSigSet;{$ENDIF}
 begin
   {$IFDEF DARWIN}
@@ -158,11 +197,13 @@ begin
       LeaveCriticalSection(FLock);
     end;
     if Payload = '' then Continue;
-    Outcome := RunHelper(Payload);
+    Outcome := RunHelper(Payload, Catalog);
     Payload := '';
     EnterCriticalSection(FLock);
     try
       FState := Outcome;
+      if Outcome = 'signed_in' then FCatalog := Catalog
+      else if Outcome = 'signed_out' then FCatalog := '';
       FBusy := False;
     finally
       LeaveCriticalSection(FLock);

@@ -153,6 +153,41 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         receive()
     }
 
+    private func finishSignedIn(onCatalog: Bool) async {
+        if !onCatalog {
+            view.load(URLRequest(url: catalog))
+            return
+        }
+        let step = navigation
+        let songs = try? await view.callAsyncJavaScript("""
+            const songs = [];
+            for (const heading of document.querySelectorAll('h2,h3,h4')) {
+              const artists = [...heading.querySelectorAll('a[href]')].filter(link => {
+                try {
+                  const url = new URL(link.href);
+                  return url.origin === location.origin && /^\\/(es|en)\\/canciones\\/?$/.test(url.pathname) &&
+                    url.searchParams.has('artista') && !url.searchParams.has('cancion');
+                } catch { return false; }
+              });
+              if (!artists.length) continue;
+              const range = document.createRange();
+              range.selectNodeContents(heading);
+              range.setStartAfter(artists[artists.length - 1]);
+              const title = range.toString().replace(/\\s+/g, ' ').trim().replace(/^[-–—:·|]\\s*/, '');
+              const artist = artists.map(link => link.textContent.trim()).join(', ');
+              if (title && artist) songs.push({title: title.slice(0, 180), artist: artist.slice(0, 180)});
+              if (songs.length === 30) break;
+            }
+            return songs;
+            """, contentWorld: .defaultClient) as? [[String: String]]
+        guard step == navigation else { return }
+        if let songs, let payload = try? JSONSerialization.data(withJSONObject: songs), payload.count <= 32768 {
+            print("catalog:" + String(decoding: payload, as: UTF8.self))
+            log.info("Read \(songs.count) catalog songs from the signed-in site")
+        }
+        finish("signed_in")
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         decisionHandler(action.targetFrame?.isMainFrame == false || official(action.request.url) ? .allow : .cancel)
@@ -224,7 +259,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
 
             switch request.action {
             case "sign_in":
-                if signedIn { finish("signed_in"); return }
+                if signedIn { await finishSignedIn(onCatalog: onCatalog); return }
                 if attempted {
                     if result["invalidForm"] as? Bool == true { finish("login_form_invalid"); return }
                     if result["incorrectPassword"] as? Bool == true { finish("password_rejected"); return }
@@ -243,9 +278,12 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 } else if onCatalog || loginForm { finish("signed_out") }
                 else { view.load(URLRequest(url: catalog)) }
             case "verify":
-                if confirmingVerification && onCatalog { finish(signedIn ? "signed_in" : "signed_out") }
+                if confirmingVerification && onCatalog {
+                    if signedIn { await finishSignedIn(onCatalog: true) }
+                    else { finish("signed_out") }
+                }
             default:
-                if signedIn { finish("signed_in") }
+                if signedIn { await finishSignedIn(onCatalog: onCatalog) }
                 else { finish(onCatalog || loginForm ? "signed_out" : "unexpected_page") }
             }
         }

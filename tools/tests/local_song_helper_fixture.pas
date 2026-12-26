@@ -29,7 +29,12 @@ begin
         end
         else if Action = 'sign_out' then SignedIn := False
         else if (Action <> 'status') and (Action <> 'verify') then Halt(1);
-        if SignedIn then WriteLn('signed_in') else WriteLn('signed_out');
+        if SignedIn then
+        begin
+          WriteLn('catalog:[{"title":"Fixture catalog song","artist":"Fixture artist"}]');
+          WriteLn('signed_in');
+        end
+        else WriteLn('signed_out');
         Flush(Output);
       finally
         Request.Free;
