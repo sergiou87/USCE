@@ -43,7 +43,7 @@ const messages = {
   catalog_account_busy: 'The server is busy with another catalog action. Try again in a moment.',
   catalog_account_unavailable: 'This karaoke room does not have an UltraStar España catalog.',
   catalog_login_required: 'The owner needs to sign in to UltraStar España first.',
-  verification_required: 'The owner needs to complete a browser check for UltraStar España.',
+  verification_required: 'UltraStar España did not complete its browser check. Try again later.',
 };
 
 async function api(route, args = {}) {
@@ -266,7 +266,7 @@ async function loadEspana(page, newQuery = false) {
   find('results').textContent = 'Searching UltraStar España…';
   try {
     await api('espanaSearch', { query, field, page });
-    const deadline = Date.now() + 25000;
+    const deadline = Date.now() + 40000;
     let data;
     do {
       await new Promise(resolve => setTimeout(resolve, 550));

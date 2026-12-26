@@ -34,7 +34,7 @@ begin
           WriteLn('torrent:ZDE6YWIxOmNl');
           WriteLn('torrent_ready');
         end
-        else if (Action <> 'status') and (Action <> 'verify') and (Action <> 'search') then Halt(1);
+        else if (Action <> 'status') and (Action <> 'search') then Halt(1);
         if Action = 'install' then
         begin
           Flush(Output);

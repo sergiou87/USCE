@@ -219,7 +219,7 @@ class OwnerApi {
   ) async {
     await _post('catalogAccountAction', {'action': action, ...values});
     final timer = Stopwatch()..start();
-    while (timer.elapsed < const Duration(seconds: 30)) {
+    while (timer.elapsed < const Duration(seconds: 40)) {
       final state = await catalogAccount();
       if (state != 'working') return state;
       await Future<void>.delayed(const Duration(milliseconds: 500));

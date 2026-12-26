@@ -774,7 +774,7 @@ begin
         else Fail(Response, 409, Reason);
         Exit;
       end
-      else if (Action <> 'status') and (Action <> 'sign_out') and (Action <> 'verify') then
+      else if (Action <> 'status') and (Action <> 'sign_out') then
       begin
         Fail(Response, 400, 'invalid_catalog_action');
         Exit;

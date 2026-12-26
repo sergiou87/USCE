@@ -97,7 +97,7 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
           OwnerApiException(code: 'catalog_login_required') =>
             'Sign in on the UltraStar computer before approving this request.',
           OwnerApiException(code: 'verification_required') =>
-            'UltraStar España needs a browser check. Open the account screen to continue.',
+            'UltraStar España did not complete its browser check. Try again later.',
           _ => 'Could not complete that download request.',
         },
       );

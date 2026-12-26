@@ -38,9 +38,11 @@ computer in iOS Keychain or encrypted Android storage. Use **Forget saved
 credentials** to remove them from the phone.
 USCE selects the site's **Remember me** option when available so the Mac's
 browser session can survive a restart.
-If the site requires an interactive browser check, choose **Continue on Mac**
-to open the same WebKit session. Complete the check there and choose
-**Check catalog**. In **Song management → Browse UltraStar España**, the owner
+The Mac's WebKit session opens the forum login page first, even when the first
+request is an account status check or a search. It only opens **Canciones**
+after confirming a signed-in session. The helper never opens a window. If the
+website does not complete its browser check within the timeout, the app reports
+the failure so the owner can retry later. In **Song management → Browse UltraStar España**, the owner
 can search by title or artist and page through results. An install sends only a
 catalog result ID to USCE. The Mac retrieves the torrent in its signed-in
 session and queues it in the existing song installer. The phone can still

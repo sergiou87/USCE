@@ -115,7 +115,7 @@ class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
           OwnerApiException(code: 'catalog_login_required' || 'signed_out') =>
             'Sign in on the USCE computer first.',
           OwnerApiException(code: 'verification_required') =>
-            'UltraStar España needs a browser check. Open the account screen to continue.',
+            'UltraStar España did not complete its browser check. Try again later.',
           OwnerApiException(code: 'catalog_song_unavailable') =>
             'This result expired. Search again before installing it.',
           OwnerApiException(code: 'download_busy' || 'catalog_account_busy') =>

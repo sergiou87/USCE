@@ -153,7 +153,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             account_action({'action': 'search', 'field': 'artist', 'query': 'Fixture artist', 'page': 2}, 'signed_in')
             assert owner_call('espanaCatalog', {}, owner)[1]['page'] == 2
             account_action({'action': 'status'}, 'signed_in')
-            account_action({'action': 'verify'}, 'signed_in')
+            assert owner_call('catalogAccountAction', {'action': 'verify'}, owner)[0] == 400
             account_action({'action': 'sign_out'}, 'signed_out')
             assert owner_call('espanaCatalog', {}, owner) == (200, {'songs': []})
             assert owner_call('start', request, owner)[0] == 409
