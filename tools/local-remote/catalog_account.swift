@@ -80,6 +80,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private var recheck: Timer?
     private var attempted = false
     private var checkingLoginResult = false
+    private var checkingLogoutResult = false
     private var challenge = false
     private var forumReady = false
     private var checkingForum = false
@@ -120,18 +121,23 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         self.request = request
         attempted = false
         checkingLoginResult = false
-        checkingForum = request.action != "sign_in" && !forumReady
+        checkingLogoutResult = false
+        checkingForum = request.action != "sign_in" && request.action != "sign_out" && !forumReady
         challenge = false
         log.info("Starting account action \(request.action, privacy: .public)")
         deadline = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.finish(self.challenge ? "verification_required" : "site_unavailable")
         }
-        if checkingForum || request.action == "sign_in" {
-            view.load(URLRequest(url: login, cachePolicy: .reloadIgnoringLocalCacheData))
+        if checkingForum || request.action == "sign_in" || request.action == "sign_out" {
+            openForumLogin()
         } else {
             continueAccountAction()
         }
+    }
+
+    private func openForumLogin() {
+        view.load(URLRequest(url: login, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
     private func continueAccountAction() {
@@ -370,8 +376,8 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                   try { url = new URL(link.href); } catch { continue; }
                   if (url.origin === location.origin && url.pathname === '/foro/ucp.php' &&
                       url.searchParams.get('mode') === 'logout') {
-                    logout = url.href;
-                    break;
+                      if (!logout || url.searchParams.get('sid')) logout = url.href;
+                      if (url.searchParams.get('sid')) break;
                   }
                 }
                 const login = location.pathname === '/foro/ucp.php' && !!document.querySelector('input[type=password]');
@@ -432,12 +438,20 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                     await submitLogin()
                 } else { finish("unexpected_page") }
             case "sign_out":
-                if let logout, signedIn {
-                    if attempted { finish("logout_failed"); return }
+                if checkingLogoutResult {
+                    if signedIn { finish("logout_failed") }
+                    else if loginForm { finish("signed_out") }
+                    else { finish("unexpected_page") }
+                } else if attempted {
+                    // The immediate logout response can still render forum
+                    // navigation for the old session. Check a fresh page.
+                    checkingLogoutResult = true
+                    openForumLogin()
+                } else if let logout, signedIn {
                     attempted = true
-                    view.load(URLRequest(url: logout))
-                } else if onCatalog || loginForm { finish("signed_out") }
-                else { view.load(URLRequest(url: catalog)) }
+                    view.load(URLRequest(url: logout, cachePolicy: .reloadIgnoringLocalCacheData))
+                } else if loginForm { finish("signed_out") }
+                else { finish("unexpected_page") }
             case "search":
                 if signedIn && onCatalog { await finishSignedIn(onCatalog: true) }
                 else { finish("catalog_login_required") }
