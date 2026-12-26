@@ -279,6 +279,7 @@ type
     procedure AutoSaveScore;
 
     procedure Finish; virtual;
+    procedure StopForSongSelection(StopPlayback: Boolean);
     procedure Pause; // toggle pause
     procedure UpdateMedleyStats(medley_end: boolean);
     procedure OnSentenceEnd(Track: integer; SentenceIndex: cardinal; OnlyPlayer: integer = -1; ShowEffects: boolean = true);     // for linebonus + singbar
@@ -2602,6 +2603,24 @@ begin
   if not IndividualSavePending then Exit;
   FPartyIndividualSaveRound := 0;
   if Allowed then SaveLocalScores;
+end;
+
+procedure TScreenSingController.StopForSongSelection(StopPlayback: Boolean);
+begin
+  // Leave without running Finish: an interrupted take has no result to save.
+  SungToEnd := False;
+  FadeOut := True;
+  AnnounceRemoteSongEnded;
+  if StopPlayback then
+  begin
+    if PlayersPlay > 0 then AudioInput.CaptureStop;
+    AudioPlayback.SetSyncSource(nil);
+    AudioPlayback.Stop;
+    LyricsState.Stop;
+    LyricsState.SetSyncSource(nil);
+  end;
+  GoldenRec.KillAll;
+  SetFontItalic(False);
 end;
 
 procedure TScreenSingController.Finish;

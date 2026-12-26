@@ -1209,7 +1209,7 @@ var
     end;
   begin
     Result := 'game_unavailable';
-    if (Display.CurrentScreen <> @ScreenSong) or (ScreenSong.Mode <> smNormal) or
+    if (Display.CurrentScreen <> @ScreenSong) or (ScreenSong.Mode <> smNormal) or Songs.Processing or
       Party.bPartyGame or ScreenSongMenu.Visible or ScreenSongJumpto.Visible or ModalPopupOpen or
       not Display.CurrentScreen^.ShowFinish or Assigned(Display.NextScreen) or
       Assigned(Display.NextScreenWithCheck) or LocalPlayerRoom.LibraryMutationActive then Exit;
@@ -1227,8 +1227,7 @@ var
     begin
       if Play then
       begin
-        if Ini.OnSongClick = sSelectPlayer then ScreenSong.SelectPlayers
-        else ScreenSong.StartSong;
+        ScreenSong.StartSong(True);
         if Assigned(Display.NextScreen) or Assigned(Display.NextScreenWithCheck) then Exit('');
       end
       else
@@ -1237,6 +1236,25 @@ var
         Exit('');
       end;
     end;
+  end;
+  function RouteToSongSelector: Boolean;
+  begin
+    Result := False;
+    // Don't leave a chart editor, active Party round, or a modal. These have
+    // their own save and confirmation flows.
+    if (Display.CurrentScreen = @ScreenLoading) or (Display.CurrentScreen = @ScreenEditSub) or
+      ModalPopupOpen or not Display.CurrentScreen^.ShowFinish or Assigned(Display.NextScreen) or
+      Assigned(Display.NextScreenWithCheck) or LocalPlayerRoom.LibraryMutationActive or Songs.Processing or
+      Party.bPartyGame or ((ScreenSong.Mode <> smNormal) and (ScreenSong.Mode <> smMedley)) or
+      ScreenName.DelayMeasurementOpen then Exit;
+    if LocalRoomLibraryRevision <> Songs.LibraryRevision then Exit;
+    if not LocalPlayerRoom.DeferSongSelection(Request) then Exit;
+    if Display.CurrentScreen = @ScreenSing then
+      ScreenSing.StopForSongSelection(not ScreenContinuousPlayback.Session.Active);
+    if ScreenContinuousPlayback.Session.Active then ScreenContinuousPlayback.Stop('song_selection')
+    else Display.CurrentScreen^.FadeTo(@ScreenSong);
+    ScreenName.Goto_SingScreen := False;
+    Result := True;
   end;
 begin
   if not Assigned(LocalPlayerRoom) or LocalRoomStopping then Exit;
@@ -1247,18 +1265,26 @@ begin
   KeepPending := False;
   try
     if LibraryLockdown.Active then Exit;
-    if Request.Command in [rccSongSelect, rccSongStart] then
+    if Request.Command in [rccSongSelect, rccSongStart, rccSongRandom] then
     begin
-      if (Display.CurrentScreen = @ScreenMain) and Display.CurrentScreen^.ShowFinish and
-        not ModalPopupOpen and not Assigned(Display.NextScreen) and
-        not Assigned(Display.NextScreenWithCheck) and not LocalPlayerRoom.LibraryMutationActive and
-        not Songs.Processing and not Party.bPartyGame and (ScreenSong.Mode = smNormal) then
+      if Display.CurrentScreen <> @ScreenSong then
       begin
-        if LocalPlayerRoom.DeferSongSelection(Request) then
+        // Preview stays limited to the main menu and the selector itself.
+        if (Request.Command <> rccSongSelect) or (Display.CurrentScreen = @ScreenMain) then
+          KeepPending := RouteToSongSelector;
+      end
+      else if Request.Command = rccSongRandom then
+      begin
+        if ModalPopupOpen or Assigned(Display.NextScreen) or Assigned(Display.NextScreenWithCheck) or
+          not Display.CurrentScreen^.ShowFinish or Party.bPartyGame or (ScreenSong.Mode <> smNormal) or
+          LocalPlayerRoom.LibraryMutationActive or Songs.Processing or
+          ScreenSongMenu.Visible or ScreenSongJumpto.Visible then Exit;
+        if not ScreenSong.SuggestRandomSong(True) then
         begin
-          Display.CurrentScreen^.FadeTo(@ScreenSong);
-          KeepPending := True;
+          ScreenSongJumpto.ShowAllSongs;
+          if not ScreenSong.SuggestRandomSong(True) then Exit;
         end;
+        Reason := '';
       end
       else Reason := SelectInstalledSong(Request.Command = rccSongStart);
       Exit;

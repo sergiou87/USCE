@@ -101,6 +101,7 @@ type
     function ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: integer): boolean; override;
     procedure OnShow; override;
     procedure ResetFilters;
+    procedure ShowAllSongs;
     procedure SetSearchText(const Query: UTF8String);
     procedure SetFolderFilter(const Query: UTF8String);
     function LeaveFolder: boolean;
@@ -671,6 +672,13 @@ begin
   fPlaylistSearch := false;
   fPlaylist := -1;
   fFocus := 0; fFirst := 0;
+end;
+
+procedure TScreenSongJumpto.ShowAllSongs;
+begin
+  ResetFilters;
+  fPending := True;
+  FlushChanges;
 end;
 
 procedure TScreenSongJumpto.SetFolderFilter(const Query: UTF8String);

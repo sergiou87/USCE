@@ -297,7 +297,12 @@ class OwnerApi {
     final queued = await _post(route, args);
     for (
       var attempt = 0;
-      attempt < (route == 'presentSong' || route == 'playSong' ? 34 : 10);
+      attempt <
+          (route == 'presentSong' ||
+                  route == 'playSong' ||
+                  args['command'] == 'song.random'
+              ? 34
+              : 10);
       attempt++
     ) {
       final result = await _post('command', {'id': queued['id'] as int});

@@ -316,7 +316,7 @@ type
       procedure StopPreview;
 
       function FreeListMode: boolean;
-      function SuggestRandomSong: boolean;
+      function SuggestRandomSong(InstalledOnly: Boolean = False): boolean;
 
       //Party Mode
       function SelectRandomSong: boolean;
@@ -330,7 +330,7 @@ type
       function PermitCategory(ID: integer): boolean;
 
       //procedures for Menu
-      procedure StartSong;
+      procedure StartSong(PlayDirectly: Boolean = False);
       procedure OpenContinuousPlayback;
       procedure MarkSongStarted;
       procedure OpenEditor;
@@ -399,6 +399,8 @@ uses
   UParty,
   UPlaylist,
   URemoteBridgeIPC,
+  UScreenScore,
+  UScreenSingController,
   UScreenSongMenu,
   USkins,
   UFont, UText, UUnicodeUtils,
@@ -5133,7 +5135,7 @@ begin
   Result := FPartySongPool.Prepare(Mode);
 end;
 
-function TScreenSong.SuggestRandomSong: boolean;
+function TScreenSong.SuggestRandomSong(InstalledOnly: Boolean): boolean;
 var Candidates: CardinalArray; I, Count: Integer;
 begin
   Result := False;
@@ -5143,7 +5145,7 @@ begin
   SetLength(Candidates, Length(CatSongs.Song));
   Count := 0;
   for I := 0 to High(CatSongs.Song) do
-    if CatSongs.Song[I].Visible then
+    if CatSongs.Song[I].Visible and (not InstalledOnly or not CatSongs.Song[I].Main) then
     begin
       Candidates[Count] := I;
       Inc(Count);
@@ -5387,7 +5389,7 @@ begin
   FadeTo(@ScreenContinuousPlayback);
 end;
 
-procedure TScreenSong.StartSong;
+procedure TScreenSong.StartSong(PlayDirectly: Boolean);
 var
   I: integer;
   BlockReason: UTF8String;
@@ -5413,8 +5415,18 @@ begin
   // The sing and score screens are created by player setup.
   if not Assigned(ScreenSing) then
   begin
-    SelectPlayers;
-    Exit;
+    if not PlayDirectly then
+    begin
+      SelectPlayers;
+      Exit;
+    end;
+    ScreenName.LoadPlayersFromIni;
+    if not Assigned(ScreenScore) then
+    begin
+      Theme.ThemeScoreLoad;
+      ScreenScore := TScreenScore.Create;
+    end;
+    ScreenSing := TScreenSingController.Create;
   end;
   if not FPartySongPool.PreparePlayback(Mode) then
   begin
@@ -5444,7 +5456,7 @@ begin
     end;
   end;
 
-  if (Mode = smNormal) and (ScreenContinuousPlayback.Enabled = 1) then
+  if not PlayDirectly and (Mode = smNormal) and (ScreenContinuousPlayback.Enabled = 1) then
     ScreenContinuousPlayback.BeginSession
   else
     FadeTo(@ScreenSing);

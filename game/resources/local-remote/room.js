@@ -245,7 +245,9 @@ function showDetailsActions() {
   actions.replaceChildren();
   const song = detailedSong;
   if (!song?.catalogKey || song.available === false || !(guest?.present || guest?.playSong)) return;
-  const available = gameScreen === 'song_select' || gameScreen === 'main_menu';
+  const canPreview = gameScreen === 'song_select' || gameScreen === 'main_menu';
+  const ready = button => gameScreen !== 'transition' && gameScreen !== 'boot' &&
+    (button.dataset.songAction === 'guestPlaySong' || canPreview);
   const addAction = (label, route, success) => {
     const button = actionButton(label, song.title, async () => {
       detailsSending = true;
@@ -260,17 +262,18 @@ function showDetailsActions() {
       } finally {
         detailsSending = false;
         if (actions.contains(button)) {
-          for (const action of actions.querySelectorAll('button')) action.disabled = !available;
+          for (const action of actions.querySelectorAll('button')) action.disabled = !ready(action);
         } else if (detailedSong) showDetailsActions();
       }
     });
-    button.disabled = !available || detailsSending;
+    button.dataset.songAction = route;
+    button.disabled = !ready(button) || detailsSending;
     if (route === 'guestPlaySong') button.classList.add('primary');
     actions.append(button);
   };
   if (guest?.playSong) addAction('Play song', 'guestPlaySong', 'Song selected to play in UltraStar.');
   if (guest?.present) addAction('Show in song selector', 'guestPresentSong', 'Song highlighted in UltraStar.');
-  if (!available) actions.append(element('p', '', 'Open the UltraStar main menu or song selector first.'));
+  if (guest?.present && !canPreview) actions.append(element('p', '', 'Open the UltraStar main menu or song selector to preview.'));
 }
 
 async function openSongDetails(song) {
@@ -371,7 +374,7 @@ function showGuest(value) {
   find('guest-controller').hidden = !guest?.controller;
   find('guest-controller').querySelector('[data-command="continuous.skip"]').hidden = !guest?.playSong;
   find('guest-random').hidden = !guest?.random;
-  find('guest-random').title = gameScreen === 'song_select' ? '' : 'Open the song selector in UltraStar first';
+  find('guest-random').title = 'Show a random song in the song selector';
   if (!remote && view === 'remote') openView('songs');
   updateSongStates();
 }
@@ -379,7 +382,8 @@ function showGuest(value) {
 async function guestCommand(route, args) {
   const session = token;
   const { id } = await api(route, args);
-  for (let attempt = 0; attempt < (route === 'guestControl' ? 10 : 34) && token === session; attempt++) {
+  const attempts = route === 'guestControl' && args.command !== 'song.random' ? 10 : 34;
+  for (let attempt = 0; attempt < attempts && token === session; attempt++) {
     const { status: state } = await api('guestCommand', { id });
     if (state === 'accepted') return;
     if (state !== 'queued' && state !== 'executing') throw new Error(state);

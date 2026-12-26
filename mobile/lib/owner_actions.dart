@@ -104,7 +104,7 @@ void openInstalledSongDetails(
               () => session.run((api) => api.playSong(key)),
               success: 'Song selected to play in UltraStar.',
               unavailable:
-                  'Open the main menu or song selector in UltraStar and close any dialog, then try again.',
+                  'UltraStar can’t switch songs right now. Close any dialog or leave the current game mode and try again.',
             ),
       onDelete: onDelete,
     ),
