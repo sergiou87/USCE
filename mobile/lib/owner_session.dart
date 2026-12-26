@@ -30,6 +30,10 @@ String describeOwnerError(
     'The queue changed. Check it and try again.',
   OwnerApiException(code: 'song_changed') =>
     'The song changed. Refresh the songs and try again.',
+  OwnerApiException(code: 'song_not_visible') =>
+    'This song is outside the current category or filter in UltraStar.',
+  OwnerApiException(code: 'song_unavailable') =>
+    'This song is no longer installed.',
   OwnerApiException(code: 'invalid_torrent_size') =>
     'Choose a torrent file up to 2 MiB.',
   OwnerApiException(code: 'download_busy') =>

@@ -5,6 +5,7 @@ import 'owner_actions.dart';
 import 'owner_session.dart';
 import 'room_widgets.dart';
 import 'song_thumbnail.dart';
+import 'song_details.dart';
 
 /// Everything that waits for the owner's approval.
 class OwnerRequestsPage extends StatelessWidget {
@@ -69,6 +70,13 @@ class OwnerRequestsPage extends StatelessWidget {
                 title: item.title,
               ),
               title: item.available ? item.title : 'Song unavailable',
+              onTap: () => openInstalledSongDetails(
+                context,
+                session,
+                key: item.available ? item.catalogKey : '',
+                title: item.title,
+                artist: item.artist,
+              ),
               subtitle: '${item.votes} ${item.votes == 1 ? 'vote' : 'votes'}',
               actions: _decide(
                 title: item.available ? item.title : 'unavailable song',
@@ -104,6 +112,19 @@ class OwnerRequestsPage extends StatelessWidget {
               cover: SongCover(bytes: song.cover, title: song.title),
               title: song.title,
               subtitle: song.artist,
+              onTap: () => openOwnerPage(
+                context,
+                SongDetailsPage(
+                  title: song.title,
+                  artist: song.artist,
+                  source: 'UltraStar España · Download request',
+                  cover: SongCover(
+                    bytes: song.cover,
+                    title: song.title,
+                    size: 240,
+                  ),
+                ),
+              ),
               actions: _decide(
                 title: song.title,
                 dismiss: session.installing

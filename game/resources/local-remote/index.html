@@ -126,6 +126,15 @@
         <button id="guest-random" type="button" data-command="song.random" hidden>Random song</button>
       </section>
     </div>
+    <dialog id="song-details" aria-labelledby="song-details-title">
+      <div class="details-top"><h2>Song details</h2><button id="close-song-details" type="button">Close</button></div>
+      <div id="song-details-cover"></div>
+      <p id="song-details-source" class="eyebrow"></p>
+      <h2 id="song-details-title"></h2>
+      <p id="song-details-artist"></p>
+      <div id="song-details-actions"></div>
+      <p id="song-details-status" role="status"></p>
+    </dialog>
     <p id="status" role="status"></p>
   </main>
 </body>

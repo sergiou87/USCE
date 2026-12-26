@@ -49,13 +49,20 @@ typedef OwnerRoom = ({
   List<OwnerRequest> requests,
 });
 
-typedef GuestAccess = ({int id, bool controller, bool playSong, bool random});
+typedef GuestAccess = ({
+  int id,
+  bool controller,
+  bool playSong,
+  bool random,
+  bool present,
+});
 
 GuestAccess _guestAccess(Map<String, dynamic> data) => (
   id: data['id'] as int,
   controller: data['controller'] as bool,
   playSong: data['playSong'] as bool,
   random: data['random'] as bool,
+  present: data['present'] as bool? ?? false,
 );
 
 typedef EspanaSong = ({
@@ -209,6 +216,9 @@ class OwnerApi {
 
   Future<void> invitePlayers() => _command('invitePlayers', {});
 
+  Future<void> presentSong(String key) =>
+      _command('presentSong', {'catalogKey': key});
+
   Future<List<GuestAccess>> guests() async => [
     for (final guest in (await _post('guests'))['guests'] as List<dynamic>)
       _guestAccess(guest as Map<String, dynamic>),
@@ -220,6 +230,7 @@ class OwnerApi {
       'controller': access.controller,
       'playSong': access.playSong,
       'random': access.random,
+      'present': access.present,
     }),
   );
 
@@ -281,7 +292,11 @@ class OwnerApi {
 
   Future<void> _command(String route, Map<String, Object> args) async {
     final queued = await _post(route, args);
-    for (var attempt = 0; attempt < 10; attempt++) {
+    for (
+      var attempt = 0;
+      attempt < (route == 'presentSong' ? 34 : 10);
+      attempt++
+    ) {
       final result = await _post('command', {'id': queued['id'] as int});
       final status = result['status'] as String;
       if (status == 'accepted') return;
@@ -304,6 +319,7 @@ class OwnerRequest {
     this.approved,
     this.available, [
     this.catalogKey = '',
+    this.artist = '',
   ]);
 
   factory OwnerRequest.fromJson(Map<String, dynamic> json) => OwnerRequest(
@@ -313,6 +329,7 @@ class OwnerRequest {
     json['approved'] as bool,
     json['available'] as bool,
     json['catalogKey'] as String? ?? '',
+    json['artist'] as String? ?? '',
   );
 
   final int id;
@@ -321,6 +338,7 @@ class OwnerRequest {
   final bool approved;
   final bool available;
   final String catalogKey;
+  final String artist;
 }
 
 class OwnerSong {

@@ -19,6 +19,13 @@
 .guest-controller button { min-height: 3.4rem; }
 #guest-id { font-size: .85rem; color: var(--muted); }
 .song-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .3rem; }
+.track.details-link { border: 0; padding: 0; min-height: 2.75rem; background: none; color: inherit; text-align: left; border-radius: .3rem; }
+#song-details { color: #faf8ff; background: var(--surface); border: 0; border-radius: 1.2rem; padding: 1.3rem; width: min(30rem, 92vw); text-align: center; }
+#song-details::backdrop { background: #0009; }
+.details-top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+#song-details-cover { margin: 1.2rem auto; width: min(15rem, 64vw); aspect-ratio: 1; }
+#song-details-cover img, #song-details-cover .record { display: block; width: 100%; height: 100%; border-radius: 1rem; object-fit: cover; }
+#song-details-actions { display: grid; gap: .5rem; margin: 1rem 0; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

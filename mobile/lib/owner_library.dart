@@ -8,7 +8,6 @@ import 'owner_api.dart';
 import 'owner_session.dart';
 import 'room_theme.dart';
 import 'room_widgets.dart';
-import 'song_details.dart';
 import 'song_search_field.dart';
 
 class OwnerLibraryView extends StatefulWidget {
@@ -151,18 +150,14 @@ class _OwnerLibraryViewState extends State<OwnerLibraryView> {
   }
 
   void _details(OwnerSong song) {
-    FocusScope.of(context).unfocus();
-    openOwnerPage(
+    openInstalledSongDetails(
       context,
-      SongDetailsPage(
-        title: song.title,
-        artist: song.artist,
-        source: 'Installed',
-        cover: _cover(song, size: 240),
-        onDelete: _removing || song.revision.isEmpty
-            ? null
-            : () => _remove(song),
-      ),
+      widget.session,
+      key: song.catalogKey,
+      title: song.title,
+      artist: song.artist,
+      hasCover: song.hasCover,
+      onDelete: _removing || song.revision.isEmpty ? null : () => _remove(song),
     );
   }
 

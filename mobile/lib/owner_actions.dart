@@ -8,6 +8,7 @@ import 'owner_session.dart';
 import 'room_widgets.dart';
 import 'server_discovery.dart';
 import 'song_thumbnail.dart';
+import 'song_details.dart';
 
 /// Loads an installed song's cover through the paired connection.
 class OwnerSongCover extends StatelessWidget {
@@ -58,6 +59,48 @@ Future<void> invitePlayers(BuildContext context, OwnerSession session) =>
       unavailable:
           'Open the UltraStar main menu and close any dialog, then try again.',
     );
+
+Future<void> presentOwnerSong(
+  BuildContext context,
+  OwnerSession session,
+  String key,
+) => runOwnerAction(
+  context,
+  () => session.run((api) => api.presentSong(key)),
+  success: 'Song highlighted in UltraStar.',
+  unavailable:
+      'Open the song selector in UltraStar and close any dialog, then try again.',
+);
+
+void openInstalledSongDetails(
+  BuildContext context,
+  OwnerSession session, {
+  required String key,
+  required String title,
+  String artist = '',
+  bool hasCover = true,
+  Future<bool> Function()? onDelete,
+}) {
+  FocusScope.of(context).unfocus();
+  openOwnerPage(
+    context,
+    SongDetailsPage(
+      title: title,
+      artist: artist,
+      source: 'Installed',
+      cover: OwnerSongCover(
+        session: session,
+        catalogKey: hasCover ? key : '',
+        title: title,
+        size: 240,
+      ),
+      onPresent: key.isEmpty
+          ? null
+          : (context) => presentOwnerSong(context, session, key),
+      onDelete: onDelete,
+    ),
+  );
+}
 
 Future<void> changeVolume(BuildContext context, OwnerSession session) =>
     runOwnerAction(context, () async {

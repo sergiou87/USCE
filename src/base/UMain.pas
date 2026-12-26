@@ -1196,13 +1196,64 @@ var
   I: Integer;
   Reason: string;
   Song: TSong;
+  KeepPending: Boolean;
+  function PresentSong: string;
+  var Index: Integer;
+    function FindInstalledSong: Integer;
+    var I: Integer;
+    begin
+      for I := 0 to High(CatSongs.Song) do
+        if Assigned(CatSongs.Song[I]) and not CatSongs.Song[I].Main and
+          (RemoteCatalogKey(CatSongs.Song[I]) = Request.CatalogKey) then Exit(I);
+      Result := -1;
+    end;
+  begin
+    Result := 'game_unavailable';
+    if (Display.CurrentScreen <> @ScreenSong) or (ScreenSong.Mode <> smNormal) or
+      Party.bPartyGame or ScreenSongMenu.Visible or ScreenSongJumpto.Visible or ModalPopupOpen or
+      not Display.CurrentScreen^.ShowFinish or Assigned(Display.NextScreen) or
+      Assigned(Display.NextScreenWithCheck) or LocalPlayerRoom.LibraryMutationActive then Exit;
+    ScreenSongJumpto.FlushChanges;
+    Index := FindInstalledSong;
+    if Index < 0 then Exit('song_unavailable');
+    if not CatSongs.Song[Index].Visible then
+    begin
+      ScreenSongJumpto.ResetFilters;
+      ScreenSongJumpto.SetFolderFilter(CatSongs.Song[Index].FolderPath);
+      Index := FindInstalledSong;
+      if (Index < 0) or not CatSongs.Song[Index].Visible then Exit('song_not_visible');
+    end;
+    if DispatchRemoteCommand(rccSongSelect, '', Index, -1, True) then
+    begin
+      if Ini.PreviewVolume > 0 then ScreenSong.StartPreview;
+      Exit('');
+    end;
+  end;
 begin
   if not Assigned(LocalPlayerRoom) or LocalRoomStopping then Exit;
   LocalPlayerRoom.FlushOwnerCommand;
-  if not LocalPlayerRoom.TakeOwnerCommand(Request) then Exit;
+  if not LocalPlayerRoom.TakeOwnerCommand(Request, (Display.CurrentScreen = @ScreenSong) and
+    Display.CurrentScreen^.ShowFinish and not Assigned(Display.NextScreen)) then Exit;
   Reason := 'game_unavailable';
+  KeepPending := False;
   try
     if LibraryLockdown.Active then Exit;
+    if Request.Command = rccSongSelect then
+    begin
+      if (Display.CurrentScreen = @ScreenMain) and Display.CurrentScreen^.ShowFinish and
+        not ModalPopupOpen and not Assigned(Display.NextScreen) and
+        not Assigned(Display.NextScreenWithCheck) and not LocalPlayerRoom.LibraryMutationActive and
+        not Songs.Processing and not Party.bPartyGame and (ScreenSong.Mode = smNormal) then
+      begin
+        if LocalPlayerRoom.DeferSongPresentation(Request) then
+        begin
+          Display.CurrentScreen^.FadeTo(@ScreenSong);
+          KeepPending := True;
+        end;
+      end
+      else Reason := PresentSong;
+      Exit;
+    end;
     if Assigned(Request.Guest) then
     begin
       // A delegated controller can navigate gameplay, not administer the host.
@@ -1302,7 +1353,7 @@ begin
         Exit;
       end;
   finally
-    LocalPlayerRoom.FinishOwnerCommand(Request, Reason);
+    if not KeepPending then LocalPlayerRoom.FinishOwnerCommand(Request, Reason);
   end;
 end;
 

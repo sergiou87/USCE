@@ -102,6 +102,21 @@ begin
         end
         else WriteLn('waiting');
       end;
+      if Line = 'defer-present' then
+      begin
+        if not Room.TakeOwnerCommand(Command) or (Command.Command <> rccSongSelect) or
+          not Room.DeferSongPresentation(Command) then raise Exception.Create('Could not defer presentation');
+        WriteLn('deferred');
+      end;
+      if Line = 'selector-ready' then
+      begin
+        if not Room.TakeOwnerCommand(Command, True) then WriteLn('waiting')
+        else
+        begin
+          WriteLn(RemoteControlCommandToString(Command.Command));
+          Room.FinishOwnerCommand(Command, '');
+        end;
+      end;
       Flush(Output);
     end;
   finally

@@ -12,6 +12,7 @@ class SongDetailsPage extends StatefulWidget {
     this.details = '',
     this.canInstall = false,
     this.onDelete,
+    this.onPresent,
   });
 
   final String title;
@@ -21,6 +22,7 @@ class SongDetailsPage extends StatefulWidget {
   final String details;
   final bool canInstall;
   final Future<bool> Function()? onDelete;
+  final Future<void> Function(BuildContext context)? onPresent;
 
   @override
   State<SongDetailsPage> createState() => _SongDetailsPageState();
@@ -28,6 +30,7 @@ class SongDetailsPage extends StatefulWidget {
 
 class _SongDetailsPageState extends State<SongDetailsPage> {
   bool _deleting = false;
+  bool _presenting = false;
 
   Future<void> _delete(Future<bool> Function() onDelete) async {
     setState(() => _deleting = true);
@@ -45,6 +48,7 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final onDelete = widget.onDelete;
+    final onPresent = widget.onPresent;
     return Scaffold(
       appBar: AppBar(title: const Text('Song details')),
       body: SafeArea(
@@ -90,6 +94,25 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
                         widget.details,
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium,
+                      ),
+                    ],
+                    if (onPresent != null) ...[
+                      const SizedBox(height: 24),
+                      FilledButton.tonalIcon(
+                        onPressed: _presenting
+                            ? null
+                            : () async {
+                                setState(() => _presenting = true);
+                                try {
+                                  await onPresent(context);
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => _presenting = false);
+                                  }
+                                }
+                              },
+                        icon: const Icon(Icons.queue_music_rounded),
+                        label: const Text('Show in song selector'),
                       ),
                     ],
                     if (widget.canInstall) ...[

@@ -9,7 +9,7 @@ uses Classes, SysUtils, fpjson, ULocalHTTP, ULocalOwnerAccess, ULocalSongRequest
   ULocalSongJobs, ULocalCatalogAccount, URemoteControl, URemoteSongSnapshot;
 
 type
-  TLocalGuestPermission = (lgpController, lgpPlaySong, lgpRandom);
+  TLocalGuestPermission = (lgpController, lgpPlaySong, lgpRandom, lgpPresent);
   TLocalGuestPermissions = set of TLocalGuestPermission;
 
   TLocalGuest = class
@@ -40,7 +40,7 @@ type
     FJobs: TLocalSongJobs;
     FCatalogAccount: TLocalCatalogAccount;
     FSongs, FPublicSongs: TRemoteSongSnapshot;
-    FSongTitles, FPlayerTokens, FCoverPaths: TStringList;
+    FSongTitles, FSongArtists, FPlayerTokens, FCoverPaths: TStringList;
     FRequests: TLocalSongRequests;
     FLibraryPath, FAddress, FRequestedAddress, FPage, FScript, FStyles: string;
     FRoomCode, FError: string;
@@ -54,6 +54,7 @@ type
     FLastOwnerCommandState: string;
     FCommandState: string;
     FCommandDeadline: QWord;
+    FWaitingToPresent: Boolean;
     FFinishedOwnerCommand: TLocalOwnerCommand;
     FFinishedOwnerReason: string;
     FRevokeRequested, FRevoking: Boolean;
@@ -92,7 +93,8 @@ type
     function TakeOwnerPairingPrompt: Boolean;
     procedure ConfirmOwnerPairing(Approved: Boolean);
     procedure RevokeOwner;
-    function TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
+    function TakeOwnerCommand(out Command: TLocalOwnerCommand; SongSelectorReady: Boolean = False): Boolean;
+    function DeferSongPresentation(const Command: TLocalOwnerCommand): Boolean;
     procedure FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
     procedure FlushOwnerCommand;
     function NeedsLibraryRefresh: Boolean;
@@ -115,6 +117,7 @@ function GuestPermission(Command: TRemoteControlCommand): TLocalGuestPermission;
 begin
   if Command = rccSongRandom then Result := lgpRandom
   else if Command = rccSongStart then Result := lgpPlaySong
+  else if Command = rccSongSelect then Result := lgpPresent
   else Result := lgpController;
 end;
 
@@ -127,23 +130,26 @@ end;
 function GuestInfo(Guest: TLocalGuest): TJSONObject;
 begin
   Result := TJSONObject.Create(['id', Guest.Id, 'controller', lgpController in Guest.Permissions,
-    'playSong', lgpPlaySong in Guest.Permissions, 'random', lgpRandom in Guest.Permissions]);
+    'playSong', lgpPlaySong in Guest.Permissions, 'random', lgpRandom in Guest.Permissions,
+    'present', lgpPresent in Guest.Permissions]);
 end;
 
 function ReadGuestPermissions(Args: TJSONObject; out Permissions: TLocalGuestPermissions): Boolean;
-var Controller, PlaySong, Random: TJSONData;
+var Controller, PlaySong, Random, Present: TJSONData;
 begin
   Controller := Args.Find('controller');
   PlaySong := Args.Find('playSong');
   Random := Args.Find('random');
+  Present := Args.Find('present');
   Result := Assigned(Controller) and (Controller.JSONType = jtBoolean) and
     Assigned(PlaySong) and (PlaySong.JSONType = jtBoolean) and
-    Assigned(Random) and (Random.JSONType = jtBoolean);
+    Assigned(Random) and (Random.JSONType = jtBoolean) and ((Present = nil) or (Present.JSONType = jtBoolean));
   Permissions := [];
   if not Result then Exit;
   if Controller.AsBoolean then Include(Permissions, lgpController);
   if PlaySong.AsBoolean then Include(Permissions, lgpPlaySong);
   if Random.AsBoolean then Include(Permissions, lgpRandom);
+  if Assigned(Present) and Present.AsBoolean then Include(Permissions, lgpPresent);
 end;
 
 function DefaultLocalAddress: string;
@@ -204,6 +210,7 @@ begin
   FSongs := TRemoteSongSnapshot.Create;
   FPublicSongs := TRemoteSongSnapshot.Create;
   FSongTitles := TStringList.Create;
+  FSongArtists := TStringList.Create;
   FCoverPaths := TStringList.Create;
   FCoverPaths.CaseSensitive := True;
   FSongTitles.CaseSensitive := True;
@@ -231,6 +238,7 @@ begin
   FRequests.Free;
   FPlayerTokens.Free;
   FSongTitles.Free;
+  FSongArtists.Free;
   FCoverPaths.Free;
   FSongs.Free;
   FPublicSongs.Free;
@@ -483,6 +491,7 @@ begin
     (FCommandId = High(Cardinal)) then Exit;
   Inc(FCommandId);
   FOwnerCommand := Command;
+  FWaitingToPresent := False;
   FOwnerCommand.Id := FCommandId;
   if Assigned(Command.Guest) then Command.Guest.CommandId := FCommandId
   else FLastOwnerCommandId := FCommandId;
@@ -512,7 +521,7 @@ begin
   for I := 0 to FPlayerTokens.Count - 1 do Result.Add(GuestInfo(TLocalGuest(FPlayerTokens.Objects[I])));
 end;
 
-function TLocalPlayerRoom.TakeOwnerCommand(out Command: TLocalOwnerCommand): Boolean;
+function TLocalPlayerRoom.TakeOwnerCommand(out Command: TLocalOwnerCommand; SongSelectorReady: Boolean): Boolean;
 begin
   Result := False;
   if TryEnterCriticalSection(FLock) = 0 then Exit;
@@ -529,9 +538,27 @@ begin
       SetCommandState('permission_required');
       Exit;
     end;
+    if FWaitingToPresent and not SongSelectorReady then Exit;
+    FWaitingToPresent := False;
     Command := FOwnerCommand;
     if Assigned(Command.Guest) then Command.GuestCanPlay := lgpPlaySong in Command.Guest.Permissions;
     SetCommandState('executing');
+    Result := True;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalPlayerRoom.DeferSongPresentation(const Command: TLocalOwnerCommand): Boolean;
+begin
+  Result := False;
+  if TryEnterCriticalSection(FLock) = 0 then Exit;
+  try
+    if (FCommandId <> Command.Id) or (FCommandState <> 'executing') then Exit;
+    if Assigned(Command.Guest) and not GuestMayRun(Command.Guest, Command.Command) then Exit;
+    FWaitingToPresent := True;
+    FCommandDeadline := GetTickCount64 + 3000;
+    SetCommandState('queued');
     Result := True;
   finally
     LeaveCriticalSection(FLock);
@@ -596,7 +623,7 @@ var
   Song: TJSONObject;
   PublicSongs, OwnerSongs: TJSONArray;
   OwnerSnapshot, GuestSnapshot: TRemoteSongSnapshot;
-  Titles, Covers: TStringList;
+  Titles, Artists, Covers: TStringList;
   Metadata, OwnerMetadata: TJSONObject;
   Key, CoverPath: string;
   I: Integer;
@@ -607,9 +634,11 @@ begin
   OwnerSnapshot := TRemoteSongSnapshot.Create;
   GuestSnapshot := TRemoteSongSnapshot.Create;
   Titles := TStringList.Create;
+  Artists := TStringList.Create;
   Covers := TStringList.Create;
   try
     Titles.CaseSensitive := True;
+    Artists.CaseSensitive := True;
     Covers.CaseSensitive := True;
     for I := 0 to Songs.Count - 1 do
     begin
@@ -628,6 +657,7 @@ begin
       OwnerMetadata.Add('revision', Song.Get('revision', ''));
       OwnerSongs.Add(OwnerMetadata);
       Titles.Add(Key + '=' + Song.Get('title', ''));
+      Artists.Add(Key + '=' + Song.Get('artist', ''));
     end;
     OwnerSnapshot.Replace(OwnerSongs);
     GuestSnapshot.Replace(PublicSongs);
@@ -642,6 +672,9 @@ begin
       FSongTitles.Free;
       FSongTitles := Titles;
       Titles := nil;
+      FSongArtists.Free;
+      FSongArtists := Artists;
+      Artists := nil;
       FCoverPaths.Free;
       FCoverPaths := Covers;
       Covers := nil;
@@ -651,6 +684,7 @@ begin
     end;
   finally
     Titles.Free;
+    Artists.Free;
     Covers.Free;
     OwnerSnapshot.Free;
     GuestSnapshot.Free;
@@ -758,7 +792,8 @@ begin
     Title := '';
     if Index >= 0 then Title := FSongTitles.ValueFromIndex[Index];
     Requests.Add(TJSONObject.Create(['id', Int64(Item.Id), 'catalogKey', string(Item.CatalogKey),
-      'title', Title, 'votes', Item.Votes, 'approved', Item.Approved, 'available', Index >= 0,
+      'title', Title, 'artist', FSongArtists.Values[Item.CatalogKey], 'votes', Item.Votes,
+      'approved', Item.Approved, 'available', Index >= 0,
       'voted', (Player <> '') and FRequests.HasVote(Item.Id, Player)]));
   end;
 end;
@@ -1018,6 +1053,16 @@ begin
     end;
     Command := rccContinuousStart;
   end
+  else if Path = APIRoot + 'owner/presentSong' then
+  begin
+    Song.CatalogKey := Args.Get('catalogKey', '');
+    if FSongTitles.IndexOfName(Song.CatalogKey) < 0 then
+    begin
+      Fail(Response, 404, 'song_unavailable');
+      Exit;
+    end;
+    Command := rccSongSelect;
+  end
   else if Path = APIRoot + 'owner/control' then
   begin
     if not TryParseRemoteControlCommand(Args.Get('command', ''), Command) or
@@ -1091,9 +1136,10 @@ begin
   Request := Default(TLocalOwnerCommand);
   Request.Guest := Guest;
   Request.Volume := -1;
-  if Path = APIRoot + 'guestPlaySong' then
+  if (Path = APIRoot + 'guestPlaySong') or (Path = APIRoot + 'guestPresentSong') then
   begin
-    Request.Command := rccSongStart;
+    if Path = APIRoot + 'guestPresentSong' then Request.Command := rccSongSelect
+    else Request.Command := rccSongStart;
     Request.CatalogKey := Args.Get('catalogKey', '');
   end
   else if not TryParseRemoteControlCommand(Args.Get('command', ''), Request.Command) or
@@ -1104,7 +1150,7 @@ begin
     Exit;
   end;
   if not GuestMayRun(Guest, Request.Command) then Fail(Response, 403, 'permission_required')
-  else if (Request.Command = rccSongStart) and (FSongTitles.IndexOfName(Request.CatalogKey) < 0) then
+  else if (Request.Command in [rccSongStart, rccSongSelect]) and (FSongTitles.IndexOfName(Request.CatalogKey) < 0) then
     Fail(Response, 404, 'song_unavailable')
   else
   begin
@@ -1266,7 +1312,8 @@ begin
       if Path = APIRoot + 'catalog' then
         ReplyJSON(Response, 200, FPublicSongs.Query(Args, Trim(Args.Get('query', ''))))
       else if (Path = APIRoot + 'guestControl') or (Path = APIRoot + 'guestPlaySong') or
-        (Path = APIRoot + 'guestCommand') then RouteGuestCommand(Path, Token, Args, Response)
+        (Path = APIRoot + 'guestPresentSong') or (Path = APIRoot + 'guestCommand') then
+        RouteGuestCommand(Path, Token, Args, Response)
       else if Path = APIRoot + 'songCover' then
       begin
         CoverPath := FCoverPaths.Values[Args.Get('catalogKey', '')];

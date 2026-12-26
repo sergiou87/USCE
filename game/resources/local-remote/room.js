@@ -22,6 +22,7 @@ let playing;
 let view = 'songs';
 let guest;
 let gameScreen;
+let detailedSong;
 let remoteSending = false;
 let source = 'installed';
 let espanaPage = 1;
@@ -56,6 +57,7 @@ const messages = {
   verification_required: 'UltraStar España did not complete its browser check. Try again later.',
   permission_required: 'The owner has not granted this permission.',
   game_unavailable: 'This action is unavailable on the current UltraStar screen.',
+  song_not_visible: 'This song is outside the current category or filter in UltraStar.',
   command_busy: 'Another game action is in progress. Try again in a moment.',
 };
 
@@ -139,6 +141,7 @@ function leaveRoom() {
   clearTimeout(roomTimer);
   clearTimeout(searchTimer);
   token = '';
+  find('song-details').close();
   showGuest(null);
   sessionStorage.removeItem(storageKey);
   catalogSequence++;
@@ -228,11 +231,67 @@ function row(song, subtitle) {
     });
     coverObserver.observe(record);
   }
-  const caption = element('span', 'track', song.title || 'Song unavailable');
+  const caption = element('button', 'track details-link', song.title || 'Song unavailable');
+  caption.type = 'button';
+  caption.onclick = () => openSongDetails(song);
   if (subtitle) caption.append(element('small', '', subtitle));
   item.append(caption);
   return item;
 }
+
+function showDetailsActions() {
+  const actions = find('song-details-actions');
+  actions.replaceChildren();
+  const song = detailedSong;
+  if (!song?.catalogKey || song.available === false || !guest?.present) return;
+  const button = actionButton('Show in song selector', song.title, async () => {
+    const feedback = find('song-details-status');
+    feedback.textContent = '';
+    try {
+      await guestCommand('guestPresentSong', { catalogKey: song.catalogKey });
+      if (detailedSong === song) feedback.textContent = 'Song highlighted in UltraStar.';
+    } catch (error) {
+      if (detailedSong === song) feedback.textContent = messages[error.message] || 'Could not show the song.';
+    }
+  });
+  if (gameScreen !== 'song_select' && gameScreen !== 'main_menu') {
+    button.disabled = true;
+    actions.append(element('p', '', 'Open the song selector in UltraStar first.'));
+  }
+  actions.prepend(button);
+}
+
+async function openSongDetails(song) {
+  detailedSong = song;
+  const dialog = find('song-details');
+  find('song-details-title').textContent = song.title || 'Song unavailable';
+  find('song-details-artist').textContent = song.artist || '';
+  find('song-details-source').textContent = song.catalogKey ? 'Installed' : 'UltraStar España';
+  find('song-details-status').textContent = '';
+  const artwork = find('song-details-cover');
+  const placeholder = element('span', 'record');
+  placeholder.dataset.color = (song.title || '').split('').reduce((sum, c) => sum + c.charCodeAt(0), 0) % 5;
+  artwork.replaceChildren(placeholder);
+  showDetailsActions();
+  if (!dialog.open) dialog.showModal();
+  const image = element('img', 'song-cover');
+  image.alt = '';
+  let temporary;
+  try {
+    if (song.cover && /^[A-Za-z0-9+/=]+$/.test(song.cover)) image.src = `data:image/jpeg;base64,${song.cover}`;
+    else if (song.catalogKey && song.available !== false && (song.hasCover || 'approved' in song)) {
+      temporary = await fetchCover(song.catalogKey);
+      if (!temporary) return;
+      image.src = temporary;
+    } else return;
+    await image.decode();
+    if (dialog.open && detailedSong === song) artwork.replaceChildren(image);
+  } catch { /* Keep the placeholder when no cover is available. */ }
+  finally { if (temporary) URL.revokeObjectURL(temporary); }
+}
+
+find('close-song-details').onclick = () => find('song-details').close();
+find('song-details').onclose = () => { detailedSong = undefined; };
 
 function actionButton(label, title, action) {
   const button = element('button', '', label);
@@ -308,7 +367,7 @@ function showGuest(value) {
 async function guestCommand(route, args) {
   const session = token;
   const { id } = await api(route, args);
-  for (let attempt = 0; attempt < 10 && token === session; attempt++) {
+  for (let attempt = 0; attempt < (route === 'guestPresentSong' ? 34 : 10) && token === session; attempt++) {
     const { status: state } = await api('guestCommand', { id });
     if (state === 'accepted') return;
     if (state !== 'queued' && state !== 'executing') throw new Error(state);
@@ -350,8 +409,10 @@ async function updateRoom(route = 'room', args) {
   invitation = null;
   connection('In room', true);
   playing = data.playing;
+  const detailsChanged = gameScreen !== data.screen || guest?.present !== data.guest?.present;
   gameScreen = data.screen;
   showGuest(data.guest);
+  if (detailedSong && detailsChanged) showDetailsActions();
   showStage();
   if (JSON.stringify(room) !== JSON.stringify(data.requests)) {
     room = data.requests;

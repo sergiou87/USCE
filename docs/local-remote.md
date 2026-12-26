@@ -10,11 +10,17 @@ revoke the paired owner from the game.
 The owner remote's **Random song** button highlights a song using the song
 selector's normal random shortcut. In **Settings → Guest permissions**, match
 the guest number shown in their browser and grant **Game controller**, **Play
-installed songs**, or **Suggest a random song** independently. Permissions are
+installed songs**, **Preview installed songs**, or **Suggest a random song** independently. Permissions are
 off by default and can be revoked during the room. Guest controllers cannot
 open settings or confirm host dialogs, and only guests with playback permission
 can start an installed song from the song selector. No permission authorizes
 downloads, installation, or account access.
+
+Tap a song to open its details. For an installed song, **Show in song selector**
+opens the song selector from the main menu, highlights the song, and plays the configured preview
+without starting a round. If the song is outside the current category or filter,
+USCE switches to its folder. Guests need **Preview installed songs** permission
+to use this action.
 
 The player room and the owner app share the same three screens: **Songs** to
 find a song, **Requests** for songs waiting for approval, and **Queue** for what

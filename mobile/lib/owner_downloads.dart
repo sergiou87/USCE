@@ -10,6 +10,7 @@ import 'owner_session.dart';
 import 'room_widgets.dart';
 import 'server.dart' show torrentLimit;
 import 'song_thumbnail.dart';
+import 'song_details.dart';
 
 class OwnerDownloadsPage extends StatelessWidget {
   const OwnerDownloadsPage({super.key, required this.session});
@@ -77,6 +78,20 @@ class OwnerDownloadsPage extends StatelessWidget {
                   cover: SongCover(bytes: job.cover, title: job.name),
                   title: job.name,
                   subtitle: job.status,
+                  onTap: () => openOwnerPage(
+                    context,
+                    SongDetailsPage(
+                      title: job.name,
+                      artist: '',
+                      source: 'Downloads',
+                      details: job.status,
+                      cover: SongCover(
+                        bytes: job.cover,
+                        title: job.name,
+                        size: 240,
+                      ),
+                    ),
+                  ),
                   progress: job.state == 'downloading'
                       ? job.progress.clamp(0, 100) / 100
                       : null,

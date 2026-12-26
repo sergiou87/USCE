@@ -126,12 +126,13 @@ def run_room(fixture, library, state, helper, dart, mobile):
             owner = paired['token']
             assert call('guestControl', {'command': 'menu.right'}, player)[0] == 403
             assert call('guestPlaySong', {'catalogKey': 'first'}, player)[0] == 403
+            assert call('guestPresentSong', {'catalogKey': 'first'}, player)[0] == 403
             assert call('guestControl', {'command': 'song.random'}, player)[0] == 403
             assert owner_call('guestPermissions', {'id': guest_id, 'controller': True}, player)[0] == 401
             assert len(owner_call('guests', {}, owner)[1]['guests']) == 3
             assert owner_call('guestPermissions', {'id': guest_id, 'controller': True, 'playSong': False, 'random': True}, owner)[0] == 200
             assert call('room', {}, player)[1]['guest'] == {
-                'id': guest_id, 'controller': True, 'playSong': False, 'random': True,
+                'id': guest_id, 'controller': True, 'playSong': False, 'random': True, 'present': False,
             }
             assert call('guestControl', {'command': 'menu.right'}, other)[0] == 403
             assert call('guestControl', {'command': 'continuous.skip'}, player)[0] == 403
@@ -151,6 +152,27 @@ def run_room(fixture, library, state, helper, dart, mobile):
             status, play_song = call('guestPlaySong', {'catalogKey': 'first'}, player)
             assert status == 202 and game('command') == 'song.start'
             assert call('guestCommand', play_song, player) == (200, {'status': 'accepted'})
+            assert owner_call('guestPermissions', {
+                'id': guest_id, 'controller': False, 'playSong': False, 'random': False, 'present': True,
+            }, owner)[0] == 200
+            assert call('guestPlaySong', {'catalogKey': 'first'}, player)[0] == 403
+            assert call('guestPresentSong', {'catalogKey': 'missing'}, player)[0] == 404
+            assert call('guestPresentSong', {'catalogKey': 'first'}, other)[0] == 403
+            status, present_song = call('guestPresentSong', {'catalogKey': 'first'}, player)
+            assert status == 202 and game('command') == 'song.select'
+            assert call('guestCommand', present_song, player) == (200, {'status': 'accepted'})
+            status, owner_present = owner_call('presentSong', {'catalogKey': 'first'}, owner)
+            assert status == 202 and game('defer-present') == 'deferred'
+            assert game('command') == 'waiting'
+            assert game('selector-ready') == 'song.select'
+            assert owner_call('command', owner_present, owner) == (200, {'status': 'accepted'})
+            status, present_song = call('guestPresentSong', {'catalogKey': 'first'}, player)
+            assert status == 202 and game('defer-present') == 'deferred'
+            assert owner_call('guestPermissions', {
+                'id': guest_id, 'controller': False, 'playSong': False, 'random': False, 'present': False,
+            }, owner)[0] == 200
+            assert game('selector-ready') == 'waiting'
+            assert call('guestCommand', present_song, player) == (200, {'status': 'permission_required'})
             status, owner_random = owner_call('control', {'command': 'song.random'}, owner)
             assert status == 202 and game('command') == 'song.random'
             assert owner_call('command', owner_random, owner) == (200, {'status': 'accepted'})

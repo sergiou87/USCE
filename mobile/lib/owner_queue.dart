@@ -122,6 +122,13 @@ class OwnerQueuePage extends StatelessWidget {
                 title: item.title,
               ),
               title: item.available ? item.title : 'Song unavailable',
+              onTap: () => openInstalledSongDetails(
+                context,
+                session,
+                key: item.available ? item.catalogKey : '',
+                title: item.title,
+                artist: item.artist,
+              ),
               actions: [
                 PopupMenuButton<Future<void> Function(OwnerApi)>(
                   tooltip: 'Queue options',

@@ -119,6 +119,7 @@ class _OwnerGuestsPageState extends State<OwnerGuestsPage> {
                         controller: value,
                         playSong: guest.playSong,
                         random: guest.random,
+                        present: guest.present,
                       )),
               ),
               SwitchListTile(
@@ -134,6 +135,7 @@ class _OwnerGuestsPageState extends State<OwnerGuestsPage> {
                         controller: guest.controller,
                         playSong: value,
                         random: guest.random,
+                        present: guest.present,
                       )),
               ),
               SwitchListTile(
@@ -146,6 +148,23 @@ class _OwnerGuestsPageState extends State<OwnerGuestsPage> {
                         controller: guest.controller,
                         playSong: guest.playSong,
                         random: value,
+                        present: guest.present,
+                      )),
+              ),
+              SwitchListTile(
+                title: const Text('Preview installed songs'),
+                subtitle: const Text(
+                  'Show a song in the selector without starting playback',
+                ),
+                value: guest.present,
+                onChanged: _saving
+                    ? null
+                    : (value) => _save((
+                        id: guest.id,
+                        controller: guest.controller,
+                        playSong: guest.playSong,
+                        random: guest.random,
+                        present: value,
                       )),
               ),
             ],
