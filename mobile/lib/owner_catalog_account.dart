@@ -66,6 +66,7 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
       state = 'site_unavailable';
     } finally {
       if (mounted) {
+        if (state == 'signed_in') _password.clear();
         setState(() {
           _state = state;
           if (state == 'signed_in' || state == 'signed_out') {
@@ -81,7 +82,6 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
     if (_working || !_form.currentState!.validate()) return;
     final username = _username.text.trim();
     final password = _password.text;
-    _password.clear();
     FocusScope.of(context).unfocus();
     _run('sign_in', username: username, password: password);
   }
