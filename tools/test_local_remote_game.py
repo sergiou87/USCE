@@ -224,7 +224,7 @@ def main():
         tail = deque(maxlen=20)
         if args.dart and not windows:
             press, captured_invitation = configure_local_keys(executable, runtime, environment)
-        command = [str(executable), '-windowed', '--local-remote', '127.0.0.1',
+        command = [str(executable), '-window', '--local-remote', '127.0.0.1',
                    '-songpath', str(songs), '-configfile', str(root / 'config.ini'),
                    '-scorefile', str(root / 'scores.db'), '--ignore-duplicate-song-warnings']
         if windows:

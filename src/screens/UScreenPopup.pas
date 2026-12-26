@@ -167,6 +167,10 @@ type
       procedure LayoutPopup(const Msg: UTF8String; const Captions: array of UTF8String);
     private
       FQRCode: TQuadList;
+      FQRModules: TBytes;
+      FQRWidth: Integer;
+      FQRBoxW, FQRBoxH, FQRTop: Single;
+      FQRScaleX, FQRScaleY: Single;
     public
       Visible: boolean; //Whether the Menu should be Drawn
 
@@ -1626,10 +1630,57 @@ begin
 end;
 
 function TScreenPopup.Draw: boolean;
+var
+  Count, Row, Column: Integer;
+  ScaleX, ScaleY, Step, StepX, StepY, Left, Top: Single;
+
+  procedure AddQuad(QX, QY, QW, QH, Color: Single);
+  begin
+    with FQRCode[Count] do
+    begin
+      X := QX;
+      Y := QY;
+      W := QW;
+      H := QH;
+      ColR := Color;
+      ColG := Color;
+      ColB := Color;
+      Alpha := 1;
+      Gradient := gdNone;
+    end;
+    Inc(Count);
+  end;
 begin
   Renderer.ClearFrameBuffer(CLEAR_DEPTH);
   Result := inherited Draw;
-  if Length(FQRCode) <> 0 then Renderer.DrawQuads(FQRCode);
+  if Length(FQRModules) <> 0 then
+  begin
+    // The theme's popup panel has already written depth over the QR area.
+    // The code is a foreground overlay, independent of the theme's Z values.
+    Renderer.ClearFrameBuffer(CLEAR_DEPTH);
+    ScaleX := ScreenW / Max(1, RenderW);
+    ScaleY := ScreenH / Max(1, RenderH);
+    if (ScaleX <= 0) or (ScaleY <= 0) then Exit;
+    if (ScaleX <> FQRScaleX) or (ScaleY <> FQRScaleY) then
+    begin
+      FQRScaleX := ScaleX;
+      FQRScaleY := ScaleY;
+      Step := Max(1, Floor(Min(FQRBoxW * 0.82 * ScaleX, FQRBoxH * 0.53 * ScaleY) / (FQRWidth + 8)));
+      StepX := Step / ScaleX;
+      StepY := Step / ScaleY;
+      Left := Floor((ScreenW - Step * (FQRWidth + 8)) / 2) / ScaleX;
+      Top := Floor(FQRTop * ScaleY) / ScaleY;
+      Count := 0;
+      SetLength(FQRCode, 1 + Length(FQRModules));
+      AddQuad(Left, Top, StepX * (FQRWidth + 8), StepY * (FQRWidth + 8), 1);
+      for Row := 0 to FQRWidth - 1 do
+        for Column := 0 to FQRWidth - 1 do
+          if FQRModules[Row * FQRWidth + Column] <> 0 then
+            AddQuad(Left + (Column + 4) * StepX, Top + (Row + 4) * StepY, StepX, StepY, 0);
+      SetLength(FQRCode, Count);
+    end;
+    Renderer.DrawQuads(FQRCode);
+  end;
 end;
 
 procedure TScreenPopup.OnShow;
@@ -1888,6 +1939,7 @@ procedure TScreenPopup.ShowPopup(const Msg: UTF8String; const Captions: array of
     CancelValue: integer; const Title: UTF8String); overload;
 begin
   FQRCode := nil;
+  FQRModules := nil;
   Visible := true;
   Background.OnShow;
   fHandler := Handler;
@@ -1913,25 +1965,8 @@ end;
 procedure TScreenPopup.ShowQRPopup(const Msg: UTF8String; const Modules: TBytes; Width: Integer;
   const Captions: array of UTF8String; Handler: TPopupErrorHandler);
 var
-  Size, Step, X, Y, BoxX, BoxY, BoxW, BoxH, ButtonLeft, ButtonSpan: Single;
-  Row, Column, Count, I: Integer;
-
-  procedure AddQuad(QX, QY, Side, Color: Single);
-  begin
-    with FQRCode[Count] do
-    begin
-      X := QX;
-      Y := QY;
-      W := Side;
-      H := Side;
-      ColR := Color;
-      ColG := Color;
-      ColB := Color;
-      Alpha := 1;
-      Gradient := gdNone;
-    end;
-    Inc(Count);
-  end;
+  BoxX, BoxY, BoxW, BoxH, ButtonLeft, ButtonSpan: Single;
+  I: Integer;
 
 begin
   ShowPopup(Msg, Captions, Handler, nil, 0, -1);
@@ -1969,18 +2004,13 @@ begin
     ButtonLeft := ButtonLeft + Button[I].W + 12;
   end;
 
-  Step := Max(1, Floor(Min(BoxW * 0.82, BoxH * 0.53) / (Width + 8)));
-  Size := Step * (Width + 8);
-  X := Floor((RenderW - Size) / 2);
-  Y := Floor(BoxY + BoxH * 0.31);
-  Count := 0;
-  SetLength(FQRCode, 1 + Width * Width);
-  AddQuad(X, Y, Size, 1);
-  for Row := 0 to Width - 1 do
-    for Column := 0 to Width - 1 do
-      if Modules[Row * Width + Column] <> 0 then
-        AddQuad(X + (Column + 4) * Step, Y + (Row + 4) * Step, Step, 0);
-  SetLength(FQRCode, Count);
+  FQRWidth := Width;
+  FQRBoxW := BoxW;
+  FQRBoxH := BoxH;
+  FQRTop := BoxY + BoxH * 0.31;
+  FQRScaleX := 0;
+  FQRScaleY := 0;
+  FQRModules := Modules;
 end;
 
 { TScreenPopupError }

@@ -71,6 +71,10 @@ for the SDL window and local pairing confirmation.
 
 ## Physical-phone acceptance
 
+For a physical iPhone that will open the app from its Home Screen, install a
+signed profile or release build. A Flutter debug build requires a debugger.
+Use `usce -window` when starting a desktop build for a hands-on test.
+
 1. Put the computer and phone on the same Wi-Fi or LAN, enable Local Remote,
    and allow incoming connections if the desktop firewall prompts for USCE.
 2. Unlock the iPhone. In the owner app, tap **Scan owner code**, allow Camera
