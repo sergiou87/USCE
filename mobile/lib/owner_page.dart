@@ -8,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:nsd/nsd.dart' show Service;
 
 import 'owner_api.dart';
+import 'owner_controls.dart';
 import 'owner_downloads.dart';
 import 'owner_library.dart';
 import 'server_discovery.dart';
@@ -269,15 +270,6 @@ class _OwnerPageState extends State<OwnerPage> {
     super.dispose();
   }
 
-  Widget _control(IconData icon, String label, String command) =>
-      IconButton.filledTonal(
-        tooltip: label,
-        onPressed: _working
-            ? null
-            : () => _mutate((api) => api.control(command)),
-        icon: Icon(icon),
-      );
-
   @override
   Widget build(BuildContext context) {
     final approved = _requests.where((item) => item.approved).toList();
@@ -364,6 +356,18 @@ class _OwnerPageState extends State<OwnerPage> {
                     label: const Text('Scan owner code'),
                   ),
                 ] else ...[
+                  FilledButton.tonalIcon(
+                    onPressed: _working
+                        ? null
+                        : () => Navigator.push<void>(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => OwnerControlsPage(api: _api!),
+                            ),
+                          ),
+                    icon: const Icon(Icons.gamepad_outlined),
+                    label: const Text('Open game remote'),
+                  ),
                   Text(
                     'Up next',
                     style: Theme.of(context).textTheme.titleLarge,
@@ -472,44 +476,6 @@ class _OwnerPageState extends State<OwnerPage> {
                         ],
                       ),
                     ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Game controls',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _control(Icons.keyboard_arrow_up, 'Up', 'menu.up'),
-                    ],
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _control(Icons.keyboard_arrow_left, 'Left', 'menu.left'),
-                      _control(Icons.check, 'OK', 'menu.select'),
-                      _control(
-                        Icons.keyboard_arrow_right,
-                        'Right',
-                        'menu.right',
-                      ),
-                    ],
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _control(Icons.keyboard_arrow_down, 'Down', 'menu.down'),
-                    ],
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _control(Icons.arrow_back, 'Back', 'menu.back'),
-                      _control(Icons.pause, 'Pause', 'game.pause'),
-                      _control(Icons.play_arrow, 'Resume', 'game.resume'),
-                      _control(Icons.skip_next, 'Skip', 'continuous.skip'),
-                    ],
-                  ),
                 ],
               ],
             ),
