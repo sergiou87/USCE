@@ -12,6 +12,7 @@ import 'package:nsd/nsd.dart' show Service;
 
 import 'owner_page.dart';
 import 'room_theme.dart';
+import 'room_widgets.dart';
 import 'server.dart';
 import 'server_discovery.dart';
 import 'song_details.dart';
@@ -25,7 +26,7 @@ class UltraStarApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'UltraStar Owner Remote',
+    title: 'UltraStar',
     debugShowCheckedModeBanner: false,
     theme: roomTheme(),
     home: OwnerPage(legacyFinder: (_) => const _Home()),
@@ -143,9 +144,8 @@ class _HomeState extends State<_Home> {
     }
   }
 
-  String _message(Object error) => error is ServerError
-      ? error.message
-      : 'No se pudo completar la operación.';
+  String _message(Object error) =>
+      error is ServerError ? error.message : 'Could not complete that action.';
 
   Future<void> _loadSongs({bool force = false}) async {
     final server = _server;
@@ -196,41 +196,18 @@ class _HomeState extends State<_Home> {
     }
   }
 
-  Future<bool> _confirmAction({
-    required String title,
-    required String message,
-    required String action,
-  }) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Volver'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(action),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-
   Future<bool> _trashSong(Song song) async {
     final server = _server;
     final id = song.id;
     if (server == null || id == null || _removingSongs.contains(id)) {
       return false;
     }
-    final confirmed = await _confirmAction(
-      title: '¿Borrar «${song.title}»?',
+    final confirmed = await confirmRoomAction(
+      context,
+      title: 'Move song to trash?',
       message:
-          'La canción y los archivos que no comparta con otras canciones se moverán a la papelera del servidor.',
-      action: 'Borrar canción',
+          '“${song.title}” and any files it does not share with other songs will move to the server’s trash.',
+      action: 'Move to trash',
     );
     if (!confirmed ||
         !mounted ||
@@ -260,12 +237,13 @@ class _HomeState extends State<_Home> {
     final server = _server;
     if (server == null) return;
     final cancel = job.canCancel;
-    final confirmed = await _confirmAction(
-      title: cancel ? '¿Cancelar la descarga?' : '¿Borrar del historial?',
+    final confirmed = await confirmRoomAction(
+      context,
+      title: cancel ? 'Cancel download?' : 'Remove from history?',
       message: cancel
-          ? 'Se detendrá la descarga de «${job.name}» y se descartarán los archivos parciales.'
-          : 'Se quitará «${job.name}» del historial. Las canciones instaladas seguirán en la biblioteca.',
-      action: cancel ? 'Cancelar descarga' : 'Borrar del historial',
+          ? '“${job.name}” will stop downloading and its partial files will be discarded.'
+          : '“${job.name}” will leave this list. Installed songs stay in the library.',
+      action: cancel ? 'Cancel download' : 'Remove',
     );
     if (!confirmed ||
         !mounted ||
@@ -292,20 +270,17 @@ class _HomeState extends State<_Home> {
     }
   }
 
-  void _showActionError(Object error) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(_message(error))));
+  void _showActionError(Object error) =>
+      showRoomMessage(context, _message(error));
 
   Future<void> _install(Uint8List data) async {
     final server = _server;
     if (server == null) {
-      throw const ServerError('Conecta la app al servidor primero.');
+      throw const ServerError('Connect to a server first.');
     }
     await server.install(data);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Torrent añadido a la cola de descargas.')),
-    );
+    showRoomMessage(context, 'Download started.');
     await _loadJobs();
   }
 
@@ -318,9 +293,7 @@ class _HomeState extends State<_Home> {
       if (path == null ||
           !file.name.toLowerCase().endsWith('.torrent') ||
           file.size > torrentLimit) {
-        throw const ServerError(
-          'Selecciona un archivo .torrent de hasta 2 MB.',
-        );
+        throw const ServerError('Choose a .torrent file up to 2 MB.');
       }
       final stream = await File(path).open();
       try {
@@ -330,9 +303,7 @@ class _HomeState extends State<_Home> {
       }
     } on Exception catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_message(error))));
+        _showActionError(error);
       }
     }
   }
@@ -352,9 +323,7 @@ class _HomeState extends State<_Home> {
       if (mounted && server == _server) await _loadSongs(force: true);
     } on Exception catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_message(error))));
+        _showActionError(error);
       }
     }
   }
@@ -375,7 +344,15 @@ class _HomeState extends State<_Home> {
     if (_restoring) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    if (_server == null || _changingServer) return _connectionPage(context);
+    if (_server == null || _changingServer) {
+      return PopScope(
+        canPop: !_changingServer,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && !_connecting) setState(() => _changingServer = false);
+        },
+        child: _connectionPage(context),
+      );
+    }
     final active = _jobs.where((job) => job.active).length;
     return PrimaryScrollController(
       controller: switch (_tab) {
@@ -384,10 +361,11 @@ class _HomeState extends State<_Home> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('UltraStar'),
+          title: Text(_tab == 0 ? 'Songs Finder' : 'Downloads'),
           actions: [
             PopupMenuButton<String>(
-              tooltip: 'Ajustes',
+              tooltip: 'Settings',
+              icon: const Icon(Icons.settings_outlined),
               onSelected: (option) {
                 if (option == 'folder') {
                   unawaited(_editFolder());
@@ -396,11 +374,8 @@ class _HomeState extends State<_Home> {
                 }
               },
               itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'folder',
-                  child: Text('Carpeta de canciones'),
-                ),
-                PopupMenuItem(value: 'server', child: Text('Cambiar servidor')),
+                PopupMenuItem(value: 'folder', child: Text('Song folder')),
+                PopupMenuItem(value: 'server', child: Text('Change server')),
               ],
             ),
           ],
@@ -420,16 +395,16 @@ class _HomeState extends State<_Home> {
           },
           destinations: [
             const NavigationDestination(
-              icon: Icon(Icons.library_music_outlined),
-              label: 'Biblioteca',
+              icon: Icon(Icons.music_note_outlined),
+              label: 'Songs',
             ),
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: active > 0,
                 label: Text('$active'),
-                child: const Icon(Icons.download_outlined),
+                child: const Icon(Icons.download_rounded),
               ),
-              label: 'Descargas',
+              label: 'Downloads',
             ),
           ],
         ),
@@ -438,56 +413,57 @@ class _HomeState extends State<_Home> {
   }
 
   Widget _connectionPage(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Conectar con UltraStar')),
+    appBar: AppBar(title: const Text('Songs Finder')),
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          const Icon(Icons.dns_outlined, size: 48),
-          const SizedBox(height: 16),
-          const Text(
-            'Conecta el móvil y el servidor a la misma red y selecciona tu servidor.',
-          ),
-          ServerDiscovery(
-            enabled: !_connecting,
-            onSelected: (service) => unawaited(_connect(discovered: service)),
-          ),
-          const SizedBox(height: 24),
-          const Text('O introduce la dirección manualmente:'),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _address,
-            enabled: !_connecting,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.go,
-            autocorrect: false,
-            onSubmitted: (_) => _connect(),
-            decoration: const InputDecoration(
-              labelText: 'Dirección del servidor',
-              hintText: '192.168.0.20:8765',
+      child: RoomColumn(
+        child: ListView(
+          padding: roomPadding,
+          children: [
+            const Text(
+              'Join the same network as your Songs Finder server, then choose it here.',
+              style: TextStyle(color: roomMuted),
             ),
-          ),
-          if (_connectionError case final error?)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ServerDiscovery(
+              enabled: !_connecting,
+              onSelected: (service) => unawaited(_connect(discovered: service)),
+            ),
+            const SizedBox(height: 24),
+            const Text('Or enter its address:'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _address,
+              enabled: !_connecting,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              autocorrect: false,
+              onSubmitted: (_) => _connect(),
+              decoration: const InputDecoration(
+                labelText: 'Server address',
+                hintText: '192.168.0.20:8765',
               ),
             ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _connecting ? null : _connect,
-            child: Text(_connecting ? 'Conectando…' : 'Conectar'),
-          ),
-          if (_changingServer)
-            TextButton(
-              onPressed: _connecting
-                  ? null
-                  : () => setState(() => _changingServer = false),
-              child: const Text('Cancelar'),
+            if (_connectionError case final error?)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _connecting ? null : _connect,
+              child: Text(_connecting ? 'Connecting…' : 'Connect'),
             ),
-        ],
+            if (_changingServer)
+              TextButton(
+                onPressed: _connecting
+                    ? null
+                    : () => setState(() => _changingServer = false),
+                child: const Text('Cancel'),
+              ),
+          ],
+        ),
       ),
     ),
   );
@@ -505,16 +481,20 @@ class _HomeState extends State<_Home> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: SongSearchField(
             controller: _libraryQuery,
-            label: 'Filtrar por título o artista',
             onChanged: (value) =>
                 setState(() => _filter = value.trim().toLowerCase()),
-            onClear: () => setState(() => _filter = ''),
           ),
         ),
         ListTile(
-          title: Text('${_songs.length} canciones instaladas'),
+          title: Text(
+            '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}',
+            style: const TextStyle(
+              color: roomMuted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           trailing: IconButton(
-            tooltip: 'Actualizar biblioteca',
+            tooltip: 'Refresh songs',
             onPressed: _loadSongs,
             icon: const Icon(Icons.refresh),
           ),
@@ -528,15 +508,19 @@ class _HomeState extends State<_Home> {
             child: ListView.builder(
               controller: _libraryScroll,
               physics: const AlwaysScrollableScrollPhysics(),
+              padding: roomPadding.copyWith(top: 0),
               itemCount: songs.isEmpty ? 1 : songs.length,
               itemBuilder: (_, index) {
                 if (songs.isEmpty) {
-                  return ListTile(
-                    title: Text(
-                      _filter.isEmpty
-                          ? 'No hay canciones que mostrar.'
-                          : 'No hay resultados para este filtro.',
-                    ),
+                  if (_songsLoading) return const SizedBox.shrink();
+                  return RoomEmpty(
+                    icon: Icons.music_note_rounded,
+                    title: _filter.isEmpty
+                        ? 'No installed songs'
+                        : 'No songs found',
+                    hint: _filter.isEmpty
+                        ? 'Import a .torrent file from Downloads.'
+                        : 'Try a different title or artist.',
                   );
                 }
                 final song = songs[index];
@@ -545,7 +529,7 @@ class _HomeState extends State<_Home> {
                     ? null
                     : NetworkImage(cover.toString());
                 final canDelete = song.id != null && song.revision != null;
-                return ListTile(
+                return SongRow(
                   onTap: () {
                     FocusScope.of(context).unfocus();
                     Navigator.of(context).push<void>(
@@ -553,31 +537,27 @@ class _HomeState extends State<_Home> {
                         builder: (_) => SongDetailsPage(
                           title: song.title,
                           artist: song.artist,
-                          source: 'Biblioteca · Instalada',
+                          source: 'Installed',
                           details: song.details,
-                          cover: SongThumbnail(image: image, size: 240),
+                          cover: SongThumbnail(
+                            image: image,
+                            title: song.title,
+                            size: 240,
+                          ),
                           onDelete: canDelete ? () => _trashSong(song) : null,
                         ),
                       ),
                     );
                   },
-                  leading: SongThumbnail(image: image),
-                  title: Text(song.title),
-                  trailing: canDelete
-                      ? IconButton(
-                          tooltip: 'Borrar canción',
-                          onPressed: _removingSongs.contains(song.id)
-                              ? null
-                              : () => _trashSong(song),
-                          icon: const Icon(Icons.delete_outline),
-                        )
-                      : null,
-                  subtitle: Text(
-                    [
-                      song.artist,
-                      song.details,
-                    ].where((value) => value.isNotEmpty).join(' · '),
-                  ),
+                  cover: SongThumbnail(image: image, title: song.title),
+                  title: song.title,
+                  subtitle: [
+                    song.artist,
+                    song.details,
+                  ].where((value) => value.isNotEmpty).join(' · '),
+                  actions: const [
+                    Icon(Icons.chevron_right_rounded, color: roomMuted),
+                  ],
                 );
               },
             ),
@@ -589,20 +569,12 @@ class _HomeState extends State<_Home> {
 
   Widget _downloadsPage() => Column(
     children: [
-      ListTile(
-        title: const Text('Descargas en el servidor'),
-        trailing: IconButton(
-          tooltip: 'Actualizar descargas',
-          onPressed: _loadJobs,
-          icon: const Icon(Icons.refresh),
-        ),
-      ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: OutlinedButton.icon(
+        child: FilledButton.tonalIcon(
           onPressed: _importTorrent,
-          icon: const Icon(Icons.upload_file),
-          label: const Text('Importar archivo .torrent'),
+          icon: const Icon(Icons.file_open_outlined),
+          label: const Text('Import .torrent'),
         ),
       ),
       if (_jobsError case final error?)
@@ -610,46 +582,38 @@ class _HomeState extends State<_Home> {
       Expanded(
         child: ListView.builder(
           controller: _downloadsScroll,
+          padding: roomPadding.copyWith(top: 0),
           itemCount: _jobs.isEmpty ? 1 : _jobs.length,
           itemBuilder: (_, index) {
             if (_jobs.isEmpty) {
-              return const ListTile(title: Text('Todavía no hay descargas.'));
+              return const RoomEmpty(
+                icon: Icons.download_done_rounded,
+                title: 'No recent downloads',
+                hint: 'Songs you import appear here.',
+              );
             }
             final job = _jobs[index];
-            return ListTile(
-              leading: Icon(
-                job.state == 'done'
-                    ? Icons.check_circle_outline
-                    : job.state == 'cancelled' || job.state == 'cancelling'
-                    ? Icons.cancel_outlined
-                    : job.state == 'error'
-                    ? Icons.error_outline
-                    : Icons.downloading,
-              ),
-              title: Text(job.name),
-              trailing: job.canCancel || !job.active
-                  ? IconButton(
-                      tooltip: job.canCancel
-                          ? 'Cancelar descarga'
-                          : 'Borrar del historial',
-                      onPressed: _changingJobs.contains(job.id)
-                          ? null
-                          : () => _changeDownload(job),
-                      icon: Icon(
-                        job.canCancel ? Icons.close : Icons.delete_outline,
-                      ),
-                    )
+            return SongRow(
+              cover: SongCover(bytes: job.cover, title: job.name),
+              title: job.name,
+              subtitle: job.status,
+              progress: job.state == 'downloading'
+                  ? job.progress.clamp(0, 100) / 100
                   : null,
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(job.status),
-                  if (job.state == 'downloading')
-                    LinearProgressIndicator(
-                      value: job.progress.clamp(0, 100) / 100,
+              actions: [
+                if (job.canCancel || !job.active)
+                  IconButton(
+                    tooltip: job.canCancel
+                        ? 'Cancel download'
+                        : 'Remove from history',
+                    onPressed: _changingJobs.contains(job.id)
+                        ? null
+                        : () => _changeDownload(job),
+                    icon: Icon(
+                      job.canCancel ? Icons.close : Icons.delete_outline,
                     ),
-                ],
-              ),
+                  ),
+              ],
             );
           },
         ),
@@ -677,20 +641,20 @@ class _FolderDialogState extends State<_FolderDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Carpeta en el servidor'),
+    title: const Text('Song folder on the server'),
     content: TextField(
       controller: _folder,
       autocorrect: false,
-      decoration: const InputDecoration(labelText: 'Ruta absoluta'),
+      decoration: const InputDecoration(labelText: 'Absolute path'),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancelar'),
+        child: const Text('Cancel'),
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, _folder.text.trim()),
-        child: const Text('Guardar'),
+        child: const Text('Save'),
       ),
     ],
   );

@@ -92,14 +92,14 @@ class DownloadJob {
   bool get active => canCancel || state == 'cancelling';
 
   String get status => switch (state) {
-    'queued' => 'En cola',
-    'connecting' => 'Abriendo torrent',
-    'downloading' => 'Descargando · $progress %',
-    'installing' => 'Instalando',
-    'cancelling' => 'Cancelando…',
-    'cancelled' => 'Cancelada',
-    'done' => 'Instalada',
-    'error' => message,
+    'queued' => 'Queued',
+    'connecting' => 'Opening torrent',
+    'downloading' => 'Downloading · $progress%',
+    'installing' => 'Installing',
+    'cancelling' => 'Cancelling',
+    'cancelled' => 'Cancelled',
+    'done' => kind == 'trash' ? 'Moved to trash' : 'Installed',
+    'refreshing' || 'error' => message,
     _ => state,
   };
 }
@@ -125,7 +125,7 @@ class UltraStarServer {
         uri.hasFragment ||
         !{'', '/'}.contains(uri.path)) {
       throw const ServerError(
-        'Escribe la dirección del servidor, por ejemplo 192.168.0.20:8765.',
+        'Enter the server address, for example 192.168.0.20:8765.',
       );
     }
     return uri;
@@ -145,7 +145,7 @@ class UltraStarServer {
         result['service'] != 'UltraStar Songs Finder' ||
         result['api'] != 1) {
       throw const ServerError(
-        'El equipo no respondió como servidor de UltraStar.',
+        'That computer did not respond as an UltraStar server.',
       );
     }
   }
@@ -170,9 +170,7 @@ class UltraStarServer {
     final id = song.id;
     final revision = song.revision;
     if (id == null || revision == null) {
-      throw const ServerError(
-        'Actualiza el servidor y vuelve a cargar la biblioteca.',
-      );
+      throw const ServerError('Update the server and reload the songs.');
     }
     final url = _endpoint(
       'songs',
@@ -197,7 +195,7 @@ class UltraStarServer {
 
   Future<void> install(Uint8List data) async {
     if (data.isEmpty || data.length > torrentLimit || data.first != 100) {
-      throw const ServerError('Selecciona un .torrent válido de hasta 2 MB.');
+      throw const ServerError('Choose a valid .torrent file up to 2 MB.');
     }
     final request = http.MultipartRequest('POST', _endpoint('downloads'));
     request.files.add(
@@ -225,21 +223,21 @@ class UltraStarServer {
         throw ServerError(
           result is Map && result['error'] is String
               ? result['error'] as String
-              : 'El servidor respondió con un error.',
+              : 'The server returned an error.',
         );
       }
       return result;
     } on TimeoutException {
       throw const ServerError(
-        'El servidor no responde. Comprueba la dirección, la Wi‑Fi y el firewall.',
+        'The server is not responding. Check the address, Wi‑Fi and firewall.',
       );
     } on http.ClientException {
       throw const ServerError(
-        'No se pudo conectar al servidor. Comprueba que esté encendido y accesible por Wi‑Fi.',
+        'Could not connect to the server. Check that it is on and reachable over Wi‑Fi.',
       );
     } on FormatException {
       throw const ServerError(
-        'La dirección no devolvió una respuesta de UltraStar.',
+        'That address did not return an UltraStar response.',
       );
     }
   }

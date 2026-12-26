@@ -16,9 +16,7 @@ Future<Service> _resolveServer(Service service) async {
     return await resolve(service).timeout(_searchTime);
   } catch (_) {
     // The advertisement may have disappeared since it was shown in the list.
-    throw const ServerError(
-      'No se pudo localizar ese servidor en la red local.',
-    );
+    throw const ServerError('Could not find that server on the local network.');
   }
 }
 
@@ -75,7 +73,7 @@ Future<UltraStarServer> connectDiscoveredServer(Service service) async {
     }
     if (lastError != null) throw lastError;
   }
-  throw const ServerError('No se pudo localizar ese servidor en la red local.');
+  throw const ServerError('Could not find that server on the local network.');
 }
 
 Future<List<Uri>> discoveredOwnerAddresses(Service service) async {
@@ -189,26 +187,24 @@ class _ServerDiscoveryState extends State<ServerDiscovery> {
         title: Text(
           widget.owner
               ? 'UltraStar on this network'
-              : 'Servidores en la red local',
+              : 'Servers on this network',
         ),
         trailing: IconButton(
           onPressed: widget.enabled && !_searching ? _search : null,
-          tooltip: widget.owner ? 'Search again' : 'Buscar servidores de nuevo',
+          tooltip: 'Search again',
           icon: const Icon(Icons.refresh),
         ),
       ),
       if (_searching) const LinearProgressIndicator(),
       if (_services.isEmpty)
         Text(
-          widget.owner
-              ? (_searching
-                    ? 'Searching…'
-                    : 'No owner remotes found on this network.')
-              : _searching
-              ? 'Buscando servidores…'
+          _searching
+              ? 'Searching…'
               : _unavailable
-              ? 'No se pudo buscar. Comprueba el permiso de red local.'
-              : 'No se encontraron servidores. Comprueba que el servidor esté encendido y en la misma red.',
+              ? 'Could not search. Check the local network permission.'
+              : widget.owner
+              ? 'No UltraStar found on this network.'
+              : 'No servers found. Check that the server is on and uses the same network.',
         ),
       for (final service in _services)
         ListTile(
@@ -216,9 +212,7 @@ class _ServerDiscoveryState extends State<ServerDiscovery> {
           leading: const Icon(Icons.dns_outlined),
           title: Text(
             service.name ??
-                (widget.owner
-                    ? 'UltraStar Owner Remote'
-                    : 'UltraStar Songs Finder'),
+                (widget.owner ? 'UltraStar' : 'UltraStar Songs Finder'),
           ),
           trailing: const Icon(Icons.chevron_right),
           enabled: widget.enabled,

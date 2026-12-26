@@ -7,14 +7,22 @@ request and vote for songs but cannot start playback. The owner approves and
 orders requests, starts songs, and can use the D-pad inside USCE. Use **F9** to
 revoke the paired owner from the game.
 
-Guests can switch **Songs** from **Installed** to **UltraStar España** when the
-Mac server has an active catalog session. **Request download** sends the song
-to **Guest download requests** in the owner's **Song management** screen. The
-owner can approve or dismiss it. These requests do not start downloads or join
-the playback queue. Only the owner app can manage the catalog account.
+The player room and the owner app share the same three screens: **Songs** to
+find a song, **Requests** for songs waiting for approval, and **Queue** for what
+plays next. Players land on **Songs**. The owner lands on **Queue**, where the
+main button starts the next song, and also has a **Remote** screen with the
+D-pad and playback keys. The browser's Back button returns players to **Songs**;
+Android's Back button returns the owner to **Queue**.
 
-From the paired owner app, tap **Invite players** to show the player QR on
-USCE's main menu or Network options screen. Close any open dialog first.
+Guests can switch **Songs** from **Installed** to **UltraStar España** when the
+Mac server has an active catalog session. **Request** sends the song to
+**Download requests** in the owner's **Requests** screen. The owner can approve
+or dismiss it. These requests do not start downloads or join the playback
+queue. Only the owner app can manage the catalog account.
+
+From the paired owner app, tap the QR button in **Requests** or **Queue**, or
+**Settings → Invite players**, to show the player QR on USCE's main menu or
+Network options screen. Close any open dialog first.
 
 The room uses TCP 8765 and the owner uses TLS on TCP 8766. Discovery uses UDP
 5353; the printed or QR address also works without discovery. On a machine
@@ -30,8 +38,7 @@ phone's secure storage. Discovery never supplies the trusted fingerprint.
 ## Song management
 
 On a Mac running macOS 14 or newer, a paired owner can manage the computer's
-UltraStar España session from **Library → Song management → UltraStar España
-account**. The owner connection sends the password over pinned TLS. USCE passes
+UltraStar España session from **Settings → UltraStar España account**. The owner connection sends the password over pinned TLS. USCE passes
 it to the built-in WebKit helper through a private pipe and doesn't save it on
 the Mac. The owner app remembers the last submitted credentials for the paired
 computer in iOS Keychain or encrypted Android storage. Use **Forget saved
@@ -42,23 +49,25 @@ The Mac's WebKit session opens the forum login page first, even when the first
 request is an account status check or a search. It only opens **Canciones**
 after confirming a signed-in session. The helper never opens a window. If the
 website does not complete its browser check within the timeout, the app reports
-the failure so the owner can retry later. In **Song management → Browse UltraStar España**, the owner
+the failure so the owner can retry later. In **Songs → UltraStar España**, the owner
 can search by title or artist and page through results. An install sends only a
 catalog result ID to USCE. The Mac retrieves the torrent in its signed-in
 session and queues it in the existing song installer. The phone can still
 import a local `.torrent` file separately.
-Catalog downloads retain their artwork in the job list. Active jobs can be
-cancelled there. **Installed songs** shows available local covers and opens the
-song's details when tapped.
+Catalog downloads retain their artwork in **Downloads**, which opens from
+**Songs** or **Settings**. Active jobs can be cancelled there. **Songs →
+Installed** shows available local covers and opens the song's details when
+tapped.
 
-Install from UltraStar España or import a `.torrent` in the owner app. The
+Install from UltraStar España or import a `.torrent` from **Downloads** in the
+owner app. The
 helper is launched on demand and uses the `-songpath` directory if one was
 configured; otherwise it uses the game's user songs directory. When the game
 is on a screen where it cannot refresh the installed catalog, the job shows
 that the files are ready and the game is still waiting to refresh.
 
 To move an installed song to recoverable trash, return USCE to the main menu
-and select the song under **Installed songs** in the owner app. Restore a
+and open the song under **Songs → Installed** in the owner app. Restore a
 trashed song by moving its files back to their original relative paths. Shared
 media, scores, and unrelated files are left alone. If references cannot be
 verified, the helper keeps the media where it is.
@@ -111,11 +120,11 @@ Use `usce -window` when starting a desktop build for a hands-on test.
    and allow incoming connections if the desktop firewall prompts for USCE.
 2. Unlock the iPhone. In the owner app, tap **Scan owner code**, allow Camera
    access, and scan the QR from **F8** in USCE. Allow Local Network access if
-   iOS asks, then confirm pairing in USCE. Check that the owner request inbox
+   iOS asks, then confirm pairing in USCE. Check that the owner's **Queue**
    opens and that an owner control changes the game screen.
 3. In **F7 → Invite players**, display the player QR. Scan it with the phone's
    camera and open the link in Safari. Find a song and request it; verify it
-   appears in the owner's inbox. The same iPhone can switch between the owner
+   appears in the owner's **Requests**. The same iPhone can switch between the owner
    app and Safari; a second phone can test simultaneous use.
 4. Approve and start the request, assign a real microphone in player setup,
    and sing through results. Check that a score is recorded and that the

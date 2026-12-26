@@ -1,49 +1,87 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import 'owner_actions.dart';
 import 'owner_api.dart';
+import 'owner_session.dart';
+import 'room_theme.dart';
+import 'room_widgets.dart';
 import 'song_details.dart';
-import 'song_thumbnail.dart';
+import 'song_search_field.dart';
 
-class OwnerLibraryPage extends StatefulWidget {
-  const OwnerLibraryPage({super.key, required this.api});
+class OwnerLibraryView extends StatefulWidget {
+  const OwnerLibraryView({
+    super.key,
+    required this.session,
+    required this.active,
+    required this.search,
+    required this.controller,
+    required this.header,
+    required this.onBrowseCatalog,
+  });
 
-  final OwnerApi api;
+  final OwnerSession session;
+  final bool active;
+  final TextEditingController search;
+  final ScrollController controller;
+  final Widget header;
+  final VoidCallback onBrowseCatalog;
 
   @override
-  State<OwnerLibraryPage> createState() => _OwnerLibraryPageState();
+  State<OwnerLibraryView> createState() => _OwnerLibraryViewState();
 }
 
-class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
-  final _search = TextEditingController();
+class _OwnerLibraryViewState extends State<OwnerLibraryView> {
   Timer? _debounce;
   int _request = 0;
+  String? _query;
+  int _revision = 0;
   String _snapshot = '';
   List<OwnerSong> _songs = [];
   int _total = 0;
-  bool _loading = true;
+  bool _loading = false;
+  bool _failed = false;
   bool _removing = false;
-  final _covers = <String, Future<Uint8List?>>{};
-  String? _message;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load(reset: true));
+    _loadIfStale();
+  }
+
+  @override
+  void didUpdateWidget(OwnerLibraryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _loadIfStale();
+  }
+
+  void _loadIfStale() {
+    if (!widget.active || (_debounce?.isActive ?? false)) return;
+    if (_query != widget.search.text.trim() ||
+        _revision != widget.session.libraryRevision) {
+      unawaited(_load(reset: true));
+    }
   }
 
   Future<void> _load({required bool reset}) async {
+    final api = widget.session.api;
+    if (api == null) return;
     final request = ++_request;
-    setState(() => _loading = true);
+    final query = widget.search.text.trim();
+    setState(() {
+      _query = query;
+      _revision = widget.session.libraryRevision;
+      _loading = true;
+      _failed = false;
+    });
     try {
       var restart = reset;
       late final ({String snapshotId, int total, List<OwnerSong> songs}) data;
       try {
-        data = await widget.api.library(
-          query: _search.text.trim(),
+        data = await api.library(
+          query: query,
           offset: reset ? 0 : _songs.length,
           snapshotId: reset ? '' : _snapshot,
         );
@@ -54,196 +92,176 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
           rethrow;
         }
         restart = true;
-        data = await widget.api.library(
-          query: _search.text.trim(),
-          offset: 0,
-          snapshotId: '',
-        );
+        data = await api.library(query: query, offset: 0, snapshotId: '');
       }
       if (!mounted || request != _request) return;
       setState(() {
-        if (_snapshot != data.snapshotId) _covers.clear();
         _snapshot = data.snapshotId;
         _total = data.total;
         _songs = restart ? data.songs : [..._songs, ...data.songs];
       });
     } on Exception {
-      if (mounted && request == _request) {
-        setState(() => _message = 'Could not load the library.');
-      }
+      if (mounted && request == _request) setState(() => _failed = true);
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);
     }
   }
 
-  Future<bool> _remove(OwnerSong song) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Move song to trash?'),
-        content: Text(
-          '“${song.title}” will move to recoverable trash on the UltraStar computer.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Move to trash'),
-          ),
-        ],
-      ),
+  void _searchChanged(String _) {
+    _debounce?.cancel();
+    _request++;
+    _debounce = Timer(
+      const Duration(milliseconds: 220),
+      () => _load(reset: true),
     );
-    if (confirm != true || !mounted) return false;
-    setState(() {
-      _removing = true;
-      _message = null;
-    });
+  }
+
+  Future<bool> _remove(OwnerSong song) async {
+    final api = widget.session.api;
+    if (api == null || _removing) return false;
+    final confirmed = await confirmRoomAction(
+      context,
+      title: 'Move song to trash?',
+      message:
+          '“${song.title}” will move to recoverable trash on the UltraStar computer.',
+      action: 'Move to trash',
+    );
+    if (!confirmed || !mounted) return false;
+    setState(() => _removing = true);
+    var removed = false;
     try {
-      await widget.api.trash(song);
-      if (!mounted) return false;
-      setState(
-        () =>
-            _message = 'Removal queued. Check Song management for its status.',
-      );
-      await _load(reset: true);
-      return true;
-    } on OwnerApiException catch (error) {
-      if (!mounted) return false;
-      setState(
-        () => _message = switch (error.code) {
-          'song_changed' =>
-            'The song changed. Refresh the library and try again.',
-          'game_unavailable' =>
-            'Return UltraStar to its main menu before removing a song.',
-          'download_helper_unavailable' =>
-            'Song management is unavailable on this computer.',
-          'download_busy' => 'Wait for the current song job to finish.',
-          _ => 'Could not remove this song.',
+      await runOwnerAction(
+        context,
+        () async {
+          await api.trash(song);
+          removed = true;
         },
+        success: 'Moving to trash. Check Downloads for its status.',
+        unavailable:
+            'Return UltraStar to its main menu before removing a song.',
       );
-    } on Exception {
-      if (mounted) setState(() => _message = 'Could not reach UltraStar.');
+      if (removed) {
+        unawaited(widget.session.refreshDownloads());
+        if (mounted) await _load(reset: true);
+      }
     } finally {
       if (mounted) setState(() => _removing = false);
     }
-    return false;
+    return removed;
   }
 
-  Widget _cover(OwnerSong song, {double size = 48}) {
-    if (!song.hasCover) return SongThumbnail(image: null, size: size);
-    if (!_covers.containsKey(song.catalogKey) && _covers.length >= 64) {
-      _covers.remove(_covers.keys.first);
-    }
-    final future = _covers.putIfAbsent(song.catalogKey, () async {
-      try {
-        return await widget.api.songCover(song.catalogKey);
-      } on Exception {
-        return null;
-      }
-    });
-    return FutureBuilder<Uint8List?>(
-      future: future,
-      builder: (_, snapshot) => SongThumbnail(
-        image: snapshot.data == null ? null : MemoryImage(snapshot.data!),
-        size: size,
-      ),
-    );
-  }
-
-  void _details(OwnerSong song) => Navigator.push<void>(
-    context,
-    MaterialPageRoute<void>(
-      builder: (_) => SongDetailsPage(
+  void _details(OwnerSong song) {
+    FocusScope.of(context).unfocus();
+    openOwnerPage(
+      context,
+      SongDetailsPage(
         title: song.title,
         artist: song.artist,
-        source: 'Installed songs',
+        source: 'Installed',
         cover: _cover(song, size: 240),
         onDelete: _removing || song.revision.isEmpty
             ? null
             : () => _remove(song),
       ),
-    ),
+    );
+  }
+
+  Widget _cover(OwnerSong song, {double size = 48}) => OwnerSongCover(
+    session: widget.session,
+    catalogKey: song.hasCover ? song.catalogKey : '',
+    title: song.title,
+    size: size,
   );
 
   @override
   void dispose() {
     _debounce?.cancel();
-    _search.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Installed songs'),
-      actions: [
-        IconButton(
-          onPressed: () => _load(reset: true),
-          tooltip: 'Refresh',
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: TextField(
-            controller: _search,
-            maxLength: 96,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              labelText: 'Search by title or artist',
-              counterText: '',
-            ),
-            onChanged: (_) {
-              _debounce?.cancel();
-              _request++;
-              _debounce = Timer(
-                const Duration(milliseconds: 220),
-                () => _load(reset: true),
-              );
-            },
-          ),
-        ),
-        if (_message != null) Text(_message!),
-        if (_loading) const LinearProgressIndicator(),
-        Expanded(
-          child: ListView.builder(
-            itemCount: _songs.length + 1,
-            itemBuilder: (context, index) {
-              if (index == _songs.length) {
-                if (_songs.length < _total) {
-                  return TextButton(
-                    onPressed: _loading ? null : () => _load(reset: false),
-                    child: const Text('Load more'),
-                  );
-                }
-                return _songs.isEmpty && !_loading
-                    ? const ListTile(title: Text('No songs found.'))
-                    : const SizedBox.shrink();
-              }
-              final song = _songs[index];
-              return ListTile(
-                onTap: () => _details(song),
-                leading: _cover(song),
-                title: Text(song.title),
-                subtitle: Text(song.artist),
-                trailing: IconButton(
-                  tooltip: 'Move to trash',
-                  onPressed: _removing || song.revision.isEmpty
-                      ? null
-                      : () => _remove(song),
-                  icon: const Icon(Icons.delete_outline),
+  Widget build(BuildContext context) {
+    final searching = widget.search.text.trim().isNotEmpty;
+    return RefreshIndicator(
+      onRefresh: () => _load(reset: true),
+      child: ListView.builder(
+        controller: widget.controller,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: roomPadding,
+        itemCount: _songs.length + 2,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                widget.header,
+                const SizedBox(height: 12),
+                SongSearchField(
+                  controller: widget.search,
+                  onChanged: _searchChanged,
                 ),
-              );
-            },
-          ),
-        ),
-      ],
-    ),
-  );
+                const SizedBox(height: 14),
+                Text(
+                  _loading && _songs.isEmpty
+                      ? 'Finding songs…'
+                      : '$_total ${_total == 1 ? 'song' : 'songs'}',
+                  style: const TextStyle(
+                    color: roomMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(
+                  height: 6,
+                  child: _loading
+                      ? const LinearProgressIndicator(minHeight: 2)
+                      : null,
+                ),
+              ],
+            );
+          }
+          if (index <= _songs.length) {
+            final song = _songs[index - 1];
+            return SongRow(
+              key: ValueKey(song.catalogKey),
+              onTap: () => _details(song),
+              cover: _cover(song),
+              title: song.title,
+              subtitle: song.artist,
+              actions: [
+                const Icon(Icons.chevron_right_rounded, color: roomMuted),
+              ],
+            );
+          }
+          if (_failed) {
+            return RoomNotice(
+              'Could not load the installed songs.',
+              action: 'Try again',
+              onAction: () => _load(reset: _songs.isEmpty),
+            );
+          }
+          if (_songs.isEmpty && !_loading) {
+            return RoomEmpty(
+              icon: Icons.music_note_rounded,
+              title: searching ? 'No songs found' : 'No installed songs',
+              hint: searching
+                  ? 'This song may be available to install.'
+                  : 'Install songs from UltraStar España or a .torrent file.',
+              action: searching
+                  ? 'Search UltraStar España'
+                  : 'Browse UltraStar España',
+              onAction: widget.onBrowseCatalog,
+            );
+          }
+          if (_songs.length >= _total) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: FilledButton.tonal(
+              onPressed: _loading ? null : () => _load(reset: false),
+              child: const Text('Load more songs'),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

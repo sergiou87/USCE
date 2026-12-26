@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'owner_api.dart';
+import 'room_theme.dart';
+import 'room_widgets.dart';
 
 class OwnerCatalogAccountPage extends StatefulWidget {
   const OwnerCatalogAccountPage({super.key, required this.api});
@@ -151,11 +153,10 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
   String get _message => switch (_state) {
     'signed_in' => 'Signed in on the UltraStar computer.',
     'signed_out' => 'Signed out.',
-    'unavailable' =>
-      'This USCE installation does not support signing in on the server.',
+    'unavailable' => 'This UltraStar computer does not support signing in.',
     'verification_required' =>
       'UltraStar España did not complete its browser check. Try again later.',
-    'login_failed' => 'USCE could not confirm the sign-in. Try again.',
+    'login_failed' => 'UltraStar could not confirm the sign-in. Try again.',
     'login_form_invalid' =>
       'UltraStar España rejected the login form. Try again.',
     'password_rejected' =>
@@ -179,81 +180,86 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('UltraStar España account')),
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('This account is used by USCE on the computer.'),
-          const SizedBox(height: 12),
-          if (_working) const LinearProgressIndicator(),
-          Semantics(
-            liveRegion: true,
-            child: Text(_working ? 'Contacting UltraStar España…' : _message),
-          ),
-          const SizedBox(height: 16),
-          if (_storageError)
+      child: RoomColumn(
+        child: ListView(
+          padding: roomPadding,
+          children: [
             const Text(
-              'Could not access the credentials saved on this device.',
+              'The UltraStar computer uses this account to search and install songs.',
+              style: TextStyle(color: roomMuted),
             ),
-          if (_signedIn && _state != 'unavailable')
-            FilledButton.tonal(
-              onPressed: _working ? null : () => _run('sign_out'),
-              child: const Text('Sign out'),
-            )
-          else if (_state != 'unavailable')
-            Form(
-              key: _form,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    controller: _username,
-                    enabled:
-                        !_loadingCredentials &&
-                        (!_working || _action == 'status'),
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: 'Username'),
-                    validator: (value) => (value ?? '').trim().isEmpty
-                        ? 'Enter your username.'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _password,
-                    enabled:
-                        !_loadingCredentials &&
-                        (!_working || _action == 'status'),
-                    obscureText: true,
-                    enableIMEPersonalizedLearning: false,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    decoration: const InputDecoration(labelText: 'Password'),
-                    validator: (value) =>
-                        (value ?? '').isEmpty ? 'Enter your password.' : null,
-                    onFieldSubmitted: (_) => _signIn(),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _working || _loadingCredentials ? null : _signIn,
-                    child: const Text('Sign in'),
-                  ),
-                ],
+            RoomNotice(
+              _working ? 'Contacting UltraStar España…' : _message,
+              busy: _working,
+            ),
+            const SizedBox(height: 8),
+            if (_storageError)
+              const Text(
+                'Could not access the credentials saved on this device.',
               ),
-            ),
-          if (_state != 'unavailable')
-            TextButton(
-              onPressed: _working ? null : () => _run('status'),
-              child: const Text('Check account status'),
-            ),
-          if (_hasSavedCredentials)
-            TextButton(
-              onPressed: _working || _loadingCredentials
-                  ? null
-                  : _forgetCredentials,
-              child: const Text('Forget saved credentials'),
-            ),
-        ],
+            if (_signedIn && _state != 'unavailable')
+              FilledButton.tonal(
+                onPressed: _working ? null : () => _run('sign_out'),
+                child: const Text('Sign out'),
+              )
+            else if (_state != 'unavailable')
+              Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      controller: _username,
+                      enabled:
+                          !_loadingCredentials &&
+                          (!_working || _action == 'status'),
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(labelText: 'Username'),
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Enter your username.'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _password,
+                      enabled:
+                          !_loadingCredentials &&
+                          (!_working || _action == 'status'),
+                      obscureText: true,
+                      enableIMEPersonalizedLearning: false,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      decoration: const InputDecoration(labelText: 'Password'),
+                      validator: (value) =>
+                          (value ?? '').isEmpty ? 'Enter your password.' : null,
+                      onFieldSubmitted: (_) => _signIn(),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _working || _loadingCredentials
+                          ? null
+                          : _signIn,
+                      child: const Text('Sign in'),
+                    ),
+                  ],
+                ),
+              ),
+            if (_state != 'unavailable')
+              TextButton(
+                onPressed: _working ? null : () => _run('status'),
+                child: const Text('Check account status'),
+              ),
+            if (_hasSavedCredentials)
+              TextButton(
+                onPressed: _working || _loadingCredentials
+                    ? null
+                    : _forgetCredentials,
+                child: const Text('Forget saved credentials'),
+              ),
+          ],
+        ),
       ),
     ),
   );

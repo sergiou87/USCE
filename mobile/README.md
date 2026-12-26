@@ -12,14 +12,15 @@ in USCE. Use **F9** in USCE to revoke owner access. If the selected network
 interface isn't the one you want, restart USCE with `--local-remote <IPv4 address>`.
 
 The owner app uses the certificate fingerprint in the invitation to verify the
-connection and stores the pairing in the phone's secure storage. Use **Find
-this UltraStar again** if its address changes. The app still offers the legacy
-Songs Finder connection from its menu.
+connection and stores the pairing in the phone's secure storage. The app opens
+on **Queue**, with **Songs**, **Requests** and **Remote** beside it. Use
+**Settings → Find this UltraStar again** if its address changes. The legacy
+Songs Finder connection is in **Settings** and on the pairing screen.
 
-On USCE, **Song management** uses the packaged download helper. The current
+On USCE, song installs use the packaged download helper. The current
 macOS helper uses a libtorrent wheel targeting macOS 15 or later. On older
 macOS builds the browser room and owner playback controls remain available.
-**Installed songs** can move a chart to recoverable trash while USCE is at its
+**Songs → Installed** can move a chart to recoverable trash while USCE is at its
 main menu. Recover files by restoring their relative paths from
 `.ultrastar-trash` in the song library.
 

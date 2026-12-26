@@ -6,8 +6,7 @@ class SongSearchField extends StatefulWidget {
   const SongSearchField({
     super.key,
     required this.controller,
-    required this.label,
-    required this.onClear,
+    this.label = 'Search by title or artist',
     this.enabled = true,
     this.onChanged,
     this.onSubmitted,
@@ -15,7 +14,6 @@ class SongSearchField extends StatefulWidget {
 
   final TextEditingController controller;
   final String label;
-  final VoidCallback onClear;
   final bool enabled;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
@@ -49,40 +47,52 @@ class _SongSearchFieldState extends State<SongSearchField> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: widget.controller,
-    focusNode: _focus,
-    enabled: widget.enabled,
-    textInputAction: TextInputAction.search,
-    onChanged: widget.onChanged,
-    onSubmitted: widget.onSubmitted,
-    decoration: InputDecoration(
-      labelText: widget.label,
-      prefixIcon: switch (widget.onSubmitted) {
-        final submit? => IconButton(
-          tooltip: 'Buscar',
-          onPressed: widget.enabled
-              ? () => submit(widget.controller.text)
-              : null,
-          icon: const Icon(Icons.search),
+  Widget build(BuildContext context) {
+    final field = TextField(
+      controller: widget.controller,
+      focusNode: _focus,
+      enabled: widget.enabled,
+      maxLength: 96,
+      textInputAction: TextInputAction.search,
+      onChanged: widget.onChanged,
+      onSubmitted: widget.onSubmitted,
+      decoration: InputDecoration(
+        hintText: widget.label,
+        counterText: '',
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: widget.controller,
+          builder: (_, value, _) => value.text.isEmpty
+              ? const SizedBox.shrink()
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: widget.enabled
+                      ? () {
+                          widget.controller.clear();
+                          widget.onChanged?.call('');
+                        }
+                      : null,
+                  icon: const Icon(Icons.close),
+                ),
         ),
-        null => const Icon(Icons.search),
-      },
-      suffixIcon: ValueListenableBuilder<TextEditingValue>(
-        valueListenable: widget.controller,
-        builder: (_, value, _) => value.text.isEmpty
-            ? const SizedBox.shrink()
-            : IconButton(
-                tooltip: 'Borrar búsqueda',
-                onPressed: widget.enabled
-                    ? () {
-                        widget.controller.clear();
-                        widget.onClear();
-                      }
-                    : null,
-                icon: const Icon(Icons.close),
-              ),
       ),
-    ),
-  );
+    );
+    final submit = widget.onSubmitted;
+    if (submit == null) return field;
+    return Row(
+      children: [
+        Expanded(child: field),
+        const SizedBox(width: 8),
+        FilledButton.tonal(
+          onPressed: widget.enabled
+              ? () {
+                  _focus.unfocus();
+                  submit(widget.controller.text);
+                }
+              : null,
+          child: const Text('Search'),
+        ),
+      ],
+    );
+  }
 }

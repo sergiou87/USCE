@@ -5,7 +5,9 @@ const status = find('status');
 const join = find('join');
 const player = find('player');
 const loadMore = find('load-more');
+const previous = find('previous');
 const views = document.querySelectorAll('nav button');
+const fields = document.querySelectorAll('#espana-fields button');
 const storageKey = 'usce-player-token';
 let token = sessionStorage.getItem(storageKey) || '';
 let snapshotId = '';
@@ -16,11 +18,16 @@ let searchTimer;
 let statusTimer;
 let catalogSequence = 0;
 let roomSequence = 0;
+let playing;
+let view = 'songs';
 let source = 'installed';
 let espanaPage = 1;
 let espanaQuery = '';
 let espanaField = 'title';
-let invitation = new URLSearchParams(location.hash.slice(1)).get('room');
+let retry = null;
+let invitation = invitedRoom();
+// An empty entry records that the song has no cover to show.
+const roomCovers = new Map();
 const covers = new WeakMap();
 const coverObserver = new IntersectionObserver(entries => {
   for (const { target, isIntersecting } of entries) {
@@ -42,9 +49,13 @@ const messages = {
   expired: 'These search results expired. Search again.',
   catalog_account_busy: 'The server is busy with another catalog action. Try again in a moment.',
   catalog_account_unavailable: 'This karaoke room does not have an UltraStar España catalog.',
-  catalog_login_required: 'The owner needs to sign in to UltraStar España first.',
+  catalog_login_required: 'The host needs to sign in to UltraStar España first.',
   verification_required: 'UltraStar España did not complete its browser check. Try again later.',
 };
+
+function invitedRoom() {
+  return new URLSearchParams(location.hash.slice(1)).get('room');
+}
 
 async function api(route, args = {}) {
   const headers = { 'Content-Type': 'application/json' };
@@ -70,25 +81,52 @@ function showError(error) {
   notify(messages[error.message] || 'Could not reach the room. Try again.');
 }
 
-function showView(selected) {
+function showView(name) {
+  view = name;
   for (const button of views) {
-    button.setAttribute('aria-pressed', button === selected);
-    find(button.getAttribute('aria-controls')).hidden = button !== selected;
+    const selected = button.dataset.view === name;
+    if (selected) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+    find(button.getAttribute('aria-controls')).hidden = !selected;
   }
+  const title = name[0].toUpperCase() + name.slice(1);
+  find('title').textContent = title;
+  document.title = `${title} · UltraStar Player Room`;
   window.scrollTo(0, 0);
 }
 
-for (const button of views) button.onclick = () => showView(button);
+function linkedView() {
+  const name = location.hash.replace(/^#\//, '');
+  return [...views].some(button => button.dataset.view === name) ? name : 'songs';
+}
 
-function stage(label, title, artist) {
+// Back always returns to Songs, then leaves the room page.
+function openView(name) {
+  if (name === view) window.scrollTo(0, 0);
+  else if (name === 'songs' && history.state?.fromSongs) history.back();
+  else {
+    if (view === 'songs') history.pushState({ fromSongs: true }, '', `#/${name}`);
+    else history.replaceState(history.state, '', name === 'songs' ? location.pathname : `#/${name}`);
+    showView(name);
+  }
+}
+
+for (const button of views) button.onclick = () => openView(button.dataset.view);
+
+function showStage() {
+  const next = room.find(item => item.approved);
+  const [label, title, artist] = playing
+    ? ['Now playing', playing.title, playing.artist]
+    : next
+      ? ['Up next', next.title || 'Song unavailable', 'The host starts each song.']
+      : ['Karaoke room', 'Nothing queued yet', 'Request a song to get started.'];
   find('stage-label').textContent = label;
   find('playing').textContent = title;
   find('artist').textContent = artist;
-}
-
-function showPlaying(song) {
-  if (song) stage('Now playing', song.title, song.artist);
-  else stage('Karaoke room', 'Pick a song', 'The host approves requests before they join the queue.');
+  const idle = !playing && !next;
+  find('find-song').hidden = !idle;
+  find('up-next').hidden = idle;
+  find('queue').hidden = idle;
 }
 
 function leaveRoom() {
@@ -100,10 +138,13 @@ function leaveRoom() {
   clearSongs();
   roomSequence++;
   room = [];
+  playing = null;
+  forgetRoomCovers();
   player.hidden = true;
   join.hidden = false;
   find('connection').hidden = true;
-  stage('Karaoke room', 'Join the room', 'Request songs and vote for your favorites.');
+  find('title').textContent = 'UltraStar';
+  document.title = 'UltraStar Player Room';
   if (invitation) join.requestSubmit();
   else notify(messages.join_required);
 }
@@ -115,40 +156,70 @@ function element(tag, className, text = '') {
   return node;
 }
 
-function row(song, subtitle, position) {
+function emptyState(title, hint, label, action) {
+  const item = element('li', 'empty');
+  item.append(element('strong', '', title), element('p', '', hint));
+  if (label) {
+    const button = element('button', '', label);
+    button.type = 'button';
+    button.onclick = action;
+    item.append(button);
+  }
+  return item;
+}
+
+async function fetchCover(catalogKey) {
+  const session = token;
+  const response = await fetch('/api/v1/songCover', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session}` },
+    body: JSON.stringify({ catalogKey }), signal: AbortSignal.timeout(5000),
+  });
+  if (session !== token || (!response.ok && response.status !== 404)) throw new Error('cover_unavailable');
+  return response.ok ? URL.createObjectURL(await response.blob()) : '';
+}
+
+function forgetRoomCovers(keep = new Set()) {
+  for (const [key, url] of roomCovers) {
+    if (keep.has(key)) continue;
+    if (url) URL.revokeObjectURL(url);
+    roomCovers.delete(key);
+  }
+}
+
+function row(song, subtitle) {
   const item = document.createElement('li');
-  if (position) {
-    item.append(element('span', 'position', position));
-  } else {
-    const record = element('span', 'record');
-    record.dataset.color = (song.title || '').split('').reduce((sum, c) => sum + c.charCodeAt(0), 0) % 5;
-    item.append(record);
-    const cover = song.cover && /^[A-Za-z0-9+/=]+$/.test(song.cover) ? `data:image/jpeg;base64,${song.cover}` : '';
-    if (cover || song.hasCover) {
-      const image = element('img', 'song-cover');
-      image.alt = '';
-      image.onload = () => { record.hidden = true; image.hidden = false; };
-      image.hidden = true;
-      item.append(image);
-      if (cover) image.src = cover;
-      else {
-        covers.set(record, async () => {
-          const session = token;
-          try {
-            const response = await fetch('/api/v1/songCover', {
-              method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session}` },
-              body: JSON.stringify({ catalogKey: song.catalogKey }), signal: AbortSignal.timeout(5000),
-            });
-            if (!response.ok || session !== token || !record.isConnected) return;
-            const url = URL.createObjectURL(await response.blob());
-            image.addEventListener('load', () => URL.revokeObjectURL(url), { once: true });
-            image.addEventListener('error', () => URL.revokeObjectURL(url), { once: true });
-            image.src = url;
-          } catch { /* Keep the record placeholder if the cover is unavailable. */ }
-        });
-        coverObserver.observe(record);
-      }
-    }
+  const record = element('span', 'record');
+  record.dataset.color = (song.title || '').split('').reduce((sum, c) => sum + c.charCodeAt(0), 0) % 5;
+  const image = element('img', 'song-cover');
+  image.alt = '';
+  image.hidden = true;
+  image.onload = () => { record.hidden = true; image.hidden = false; };
+  item.append(record, image);
+  const inRoom = 'approved' in song;
+  if (song.cover && /^[A-Za-z0-9+/=]+$/.test(song.cover)) {
+    image.src = `data:image/jpeg;base64,${song.cover}`;
+  } else if (roomCovers.get(song.catalogKey)) {
+    image.src = roomCovers.get(song.catalogKey);
+  } else if (song.hasCover || (inRoom && song.available && !roomCovers.has(song.catalogKey))) {
+    covers.set(record, async () => {
+      try {
+        const url = await fetchCover(song.catalogKey);
+        if (inRoom && room.some(entry => entry.catalogKey === song.catalogKey)) {
+          const cached = roomCovers.get(song.catalogKey);
+          if (cached && url) URL.revokeObjectURL(url);
+          else roomCovers.set(song.catalogKey, url);
+          if (cached || url) image.src = cached || url;
+          return;
+        }
+        if (!url) return;
+        const release = () => URL.revokeObjectURL(url);
+        if (!record.isConnected) { release(); return; }
+        image.addEventListener('load', release, { once: true });
+        image.addEventListener('error', release, { once: true });
+        image.src = url;
+      } catch { /* Keep the record placeholder if the cover is unavailable. */ }
+    });
+    coverObserver.observe(record);
   }
   const caption = element('span', 'track', song.title || 'Song unavailable');
   if (subtitle) caption.append(element('small', '', subtitle));
@@ -179,10 +250,18 @@ function actionButton(label, title, action) {
 function drawRoom() {
   const queue = room.filter(item => item.approved);
   const requests = room.filter(item => !item.approved).sort((a, b) => b.votes - a.votes);
-  find('queue-count').textContent = queue.length;
-  find('request-count').textContent = requests.length;
-  find('queue').replaceChildren(...queue.map((item, i) => row(item, '', i + 1)));
-  if (!queue.length) find('queue').append(element('li', 'empty', 'Songs will appear here when the host approves them.'));
+  forgetRoomCovers(new Set(room.map(item => item.catalogKey)));
+  find('queue-count').textContent = queue.length || '';
+  find('request-count').textContent = requests.length || '';
+  find('queue').replaceChildren(...queue.map((item, i) => {
+    const entry = row(item);
+    entry.prepend(element('span', 'position', i + 1));
+    return entry;
+  }));
+  if (!queue.length) {
+    find('queue').append(emptyState('The queue is empty', 'Songs appear here when the host approves them.',
+      'Find a song', () => openView('songs')));
+  }
 
   const focused = document.activeElement.dataset.request;
   find('requests').replaceChildren(...requests.map(item => {
@@ -196,9 +275,13 @@ function drawRoom() {
     entry.append(button);
     return entry;
   }));
-  if (!requests.length) find('requests').append(element('li', 'empty', 'No requests yet. Be the first to request a song.'));
+  if (!requests.length) {
+    find('requests').append(emptyState('No requests yet', 'Be the first to request a song.',
+      'Find a song', () => openView('songs')));
+  }
   if (focused) find('requests').querySelector(`[data-request="${focused}"]`)?.focus();
   updateSongStates();
+  showStage();
 }
 
 function connection(text, online = false) {
@@ -214,7 +297,8 @@ async function updateRoom(route = 'room', args) {
   if (sequence !== roomSequence) return;
   invitation = null;
   connection('In room', true);
-  showPlaying(data.playing);
+  playing = data.playing;
+  showStage();
   if (JSON.stringify(room) !== JSON.stringify(data.requests)) {
     room = data.requests;
     drawRoom();
@@ -236,8 +320,9 @@ function updateSongStates() {
   const requested = new Map(room.map(item => [item.catalogKey, item]));
   for (const entry of find('songs').children) {
     const item = requested.get(entry.dataset.key);
-    entry.querySelector('button').hidden = !!item;
     const state = entry.querySelector('.state');
+    if (!state) continue;
+    entry.querySelector('button').hidden = !!item;
     state.hidden = !item;
     if (item) state.textContent = item.approved ? 'In queue' : 'Requested';
   }
@@ -246,21 +331,34 @@ function updateSongStates() {
 function showSource(value) {
   source = value;
   clearTimeout(searchTimer);
-  find('installed-source').setAttribute('aria-pressed', source === 'installed');
-  find('espana-source').setAttribute('aria-pressed', source === 'espana');
-  find('espana-search').hidden = source !== 'espana';
+  const espana = source === 'espana';
+  find('installed-source').setAttribute('aria-pressed', !espana);
+  find('espana-source').setAttribute('aria-pressed', espana);
+  for (const id of ['espana-submit', 'espana-fields', 'espana-note']) find(id).hidden = !espana;
+  labelSearch();
   resetSongs();
-  if (source === 'installed') loadSongs();
-  else loadEspana(1, true);
+  if (espana) loadEspana(1, true);
+  else loadSongs();
+}
+
+function selectedField() {
+  return find('espana-fields').querySelector('[aria-pressed=true]').dataset.field;
+}
+
+function labelSearch() {
+  const label = `Search by ${source === 'installed' ? 'title or artist' : selectedField()}`;
+  find('search').placeholder = label;
+  find('search').setAttribute('aria-label', label);
 }
 
 async function loadEspana(page, newQuery = false) {
   const sequence = ++catalogSequence;
   const session = token;
   const query = newQuery ? find('search').value.trim() : espanaQuery;
-  const field = newQuery ? find('espana-field').value : espanaField;
-  const submit = find('espana-search').querySelector('button');
+  const field = newQuery ? selectedField() : espanaField;
+  const submit = find('espana-submit');
   submit.disabled = true;
+  previous.hidden = true;
   loadMore.hidden = true;
   clearSongs();
   find('results').textContent = 'Searching UltraStar España…';
@@ -281,23 +379,31 @@ async function loadEspana(page, newQuery = false) {
     for (const song of data.songs) {
       const entry = row(song, song.artist);
       if (song.id) {
-        const button = actionButton('Request download', song.title, async () => {
+        const button = actionButton('Request', song.title, async () => {
           await api('requestDownload', { id: song.id });
           button.disabled = true;
           button.textContent = 'Requested';
-          notify('Download request sent to the owner');
+          notify('Download request sent to the host');
         });
+        button.setAttribute('aria-label', `Request download ${song.title}`);
         entry.append(button);
       }
       find('songs').append(entry);
     }
-    find('results').textContent = data.songs.length ? `UltraStar España · Page ${espanaPage}` : 'No matches found.';
+    find('results').textContent = data.songs.length ? `Page ${espanaPage}` : '';
+    if (!data.songs.length) find('songs').append(emptyState('No songs found', 'Try a different title or artist.'));
+    retry = null;
+    previous.hidden = espanaPage <= 1;
     loadMore.textContent = 'Next page';
     loadMore.disabled = false;
     loadMore.hidden = !data.next;
   } catch (error) {
     if (sequence === catalogSequence) {
       find('results').textContent = messages[error.message] || 'Could not load the UltraStar España catalog. Try again.';
+      retry = () => loadEspana(page, newQuery);
+      loadMore.textContent = 'Try again';
+      loadMore.disabled = false;
+      loadMore.hidden = false;
     }
   } finally {
     if (sequence === catalogSequence) submit.disabled = false;
@@ -324,11 +430,13 @@ function resetSongs() {
   songCount = 0;
   clearSongs();
   find('results').textContent = 'Finding songs…';
+  retry = null;
+  previous.hidden = true;
   loadMore.hidden = true;
 }
 
 function clearSongs() {
-  coverObserver.disconnect();
+  for (const record of find('songs').querySelectorAll('.record')) coverObserver.unobserve(record);
   find('songs').replaceChildren();
 }
 
@@ -355,7 +463,12 @@ async function loadSongs() {
     updateSongStates();
     find('results').textContent = data.total
       ? `${data.total.toLocaleString()} ${data.total === 1 ? 'song' : 'songs'}`
-      : query ? 'No matches. Try a different title or artist.' : 'No songs in this room yet.';
+      : '';
+    if (!data.total) {
+      find('songs').replaceChildren(query
+        ? emptyState('No songs found', 'This song may be available to download.', 'Search UltraStar España', () => showSource('espana'))
+        : emptyState('No installed songs', 'Browse UltraStar España to request a download.', 'Browse UltraStar España', () => showSource('espana')));
+    }
     loadMore.textContent = 'Load more songs';
     loadMore.hidden = songCount >= data.total;
   } catch (error) {
@@ -374,8 +487,7 @@ function enterRoom() {
   join.hidden = true;
   player.hidden = false;
   connection('Connecting…');
-  showPlaying(null);
-  showView(views[0]);
+  showView(linkedView());
   drawRoom();
   refreshRoom();
   showSource('installed');
@@ -400,28 +512,50 @@ join.onsubmit = async event => {
   }
 };
 
-find('installed-source').onclick = () => showSource('installed');
-find('espana-source').onclick = () => showSource('espana');
-find('espana-search').onsubmit = event => {
+find('find-song').onclick = () => openView('songs');
+find('installed-source').onclick = () => { if (source !== 'installed') showSource('installed'); };
+find('espana-source').onclick = () => { if (source !== 'espana') showSource('espana'); };
+for (const button of fields) {
+  button.onclick = () => {
+    for (const field of fields) field.setAttribute('aria-pressed', field === button);
+    labelSearch();
+    loadEspana(1, true);
+  };
+}
+find('finder').onsubmit = event => {
   event.preventDefault();
-  loadEspana(1, true);
+  find('search').blur();
+  if (source === 'espana' && !find('espana-submit').disabled) loadEspana(1, true);
 };
-loadMore.onclick = () => source === 'installed' ? loadSongs() : loadEspana(espanaPage + 1);
-find('search').onkeydown = event => {
-  if (event.key === 'Enter' && source === 'espana') {
-    event.preventDefault();
-    if (!find('espana-search').querySelector('button').disabled) loadEspana(1, true);
-  }
+previous.onclick = () => openPage(espanaPage - 1);
+loadMore.onclick = () => {
+  if (retry) retry();
+  else if (source === 'installed') loadSongs();
+  else openPage(espanaPage + 1);
 };
+function openPage(page) {
+  window.scrollTo(0, 0);
+  loadEspana(page);
+}
 find('search').oninput = () => {
   if (source !== 'installed') return;
   clearTimeout(searchTimer);
   resetSongs();
   searchTimer = setTimeout(loadSongs, 220);
 };
-if (invitation) {
+function acceptInvitation() {
   find('code').value = invitation;
   history.replaceState(null, '', location.pathname);
 }
+window.onpopstate = () => {
+  const code = invitedRoom();
+  if (code) {
+    invitation = code;
+    acceptInvitation();
+    if (!token) join.requestSubmit();
+  }
+  if (token) showView(linkedView());
+};
+if (invitation) acceptInvitation();
 if (token) enterRoom();
 else if (invitation) join.requestSubmit();

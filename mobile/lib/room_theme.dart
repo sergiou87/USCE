@@ -6,6 +6,7 @@ const roomSurface = Color(0xff24212f);
 const roomCoral = Color(0xffffac99);
 const roomMint = Color(0xff87ebca);
 const roomMuted = Color(0xffbeb9cc);
+const roomSelected = Color(0xff523342);
 
 ThemeData roomTheme() {
   final colors =
@@ -27,6 +28,13 @@ ThemeData roomTheme() {
         outline: const Color(0xff756c87),
         outlineVariant: const Color(0xff383344),
       );
+  // Keep the platform's font family in styles that replace a component default.
+  final base = ThemeData(colorScheme: colors).textTheme;
+  final navigationIcons = WidgetStateProperty.resolveWith<IconThemeData>(
+    (states) => IconThemeData(
+      color: states.contains(WidgetState.selected) ? roomCoral : roomMuted,
+    ),
+  );
   const button = ButtonStyle(
     minimumSize: WidgetStatePropertyAll(Size(48, 52)),
     shape: WidgetStatePropertyAll(
@@ -38,16 +46,21 @@ ThemeData roomTheme() {
   return ThemeData(
     colorScheme: colors,
     scaffoldBackgroundColor: roomBackground,
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: roomBackground,
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
-    ),
-    textTheme: const TextTheme(
-      titleLarge: TextStyle(
+      titleTextStyle: base.titleLarge?.copyWith(
         fontSize: 22,
         fontWeight: FontWeight.w800,
         letterSpacing: -.65,
+      ),
+    ),
+    textTheme: const TextTheme(
+      titleLarge: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -.5,
       ),
       titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       labelLarge: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
@@ -62,11 +75,44 @@ ThemeData roomTheme() {
     ),
     filledButtonTheme: const FilledButtonThemeData(style: button),
     outlinedButtonTheme: const OutlinedButtonThemeData(style: button),
-    navigationBarTheme: const NavigationBarThemeData(
-      backgroundColor: Color(0xff1c1925),
-      indicatorColor: Color(0xff523342),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: const Color(0xff1c1925),
+      iconTheme: navigationIcons,
+      indicatorColor: roomSelected,
       surfaceTintColor: Colors.transparent,
       height: 72,
+    ),
+    navigationRailTheme: const NavigationRailThemeData(
+      backgroundColor: Color(0xff1c1925),
+      indicatorColor: roomSelected,
+      selectedIconTheme: IconThemeData(color: roomCoral),
+      unselectedIconTheme: IconThemeData(color: roomMuted),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 52)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        ),
+        textStyle: WidgetStatePropertyAll(
+          base.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        side: const WidgetStatePropertyAll(BorderSide.none),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? roomSelected
+              : roomSurface,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.selected) ? roomCoral : roomMuted,
+        ),
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(16)),
+          ),
+        ),
+      ),
     ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );
@@ -103,7 +149,7 @@ class RoomStage extends StatelessWidget {
           children: [
             Padding(
               padding: EdgeInsets.fromLTRB(18, 20, art, 20),
-              child: child,
+              child: SizedBox(width: double.infinity, child: child),
             ),
             Positioned(
               right: 0,

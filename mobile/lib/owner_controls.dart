@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'owner_api.dart';
+import 'owner_session.dart';
 import 'room_theme.dart';
 
 class OwnerControlsPage extends StatefulWidget {
-  const OwnerControlsPage({super.key, required this.api});
+  const OwnerControlsPage({super.key, required this.session});
 
-  final OwnerApi api;
+  final OwnerSession session;
 
   @override
   State<OwnerControlsPage> createState() => _OwnerControlsPageState();
@@ -20,6 +21,8 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
   String _status = 'Ready';
 
   Future<void> _send(String label, String command) async {
+    final api = widget.session.api;
+    if (api == null) return;
     if (_sending) {
       await HapticFeedback.heavyImpact();
       return;
@@ -31,7 +34,7 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
     });
     HapticFeedback.selectionClick();
     try {
-      await widget.api.control(command);
+      await api.control(command);
       if (!mounted) return;
       HapticFeedback.lightImpact();
       setState(() => _status = '$label · Accepted');
@@ -97,7 +100,10 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
   }
 
   Widget _feedback() {
-    final (icon, color) = _failed
+    final offline = _sending ? null : widget.session.connectionError;
+    final (icon, color) = offline != null
+        ? (Icons.info_outline, roomCoral)
+        : _failed
         ? (Icons.error_outline, Theme.of(context).colorScheme.error)
         : _sending
         ? (Icons.more_horiz, roomMuted)
@@ -116,7 +122,7 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
                 Icon(icon, size: 19, color: color),
                 const SizedBox(width: 8),
                 Text(
-                  _status,
+                  offline ?? _status,
                   style: TextStyle(fontWeight: FontWeight.w700, color: color),
                 ),
               ],
@@ -127,68 +133,82 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Game remote'),
-      actions: const [
-        Padding(
-          padding: EdgeInsets.only(right: 18),
-          child: Icon(Icons.mic_rounded, color: roomCoral),
-        ),
-      ],
+  List<Widget> _navigationKeys() => [
+    Expanded(
+      child: Row(
+        children: [
+          const Spacer(),
+          _key(Icons.keyboard_arrow_up, 'Up', 'menu.up'),
+          const Spacer(),
+        ],
+      ),
     ),
-    body: SafeArea(
-      child: Center(
+    Expanded(
+      child: Row(
+        children: [
+          _key(Icons.keyboard_arrow_left, 'Left', 'menu.left'),
+          _key(Icons.check, 'OK', 'menu.select', primary: true),
+          _key(Icons.keyboard_arrow_right, 'Right', 'menu.right'),
+        ],
+      ),
+    ),
+    Expanded(
+      child: Row(
+        children: [
+          _key(Icons.arrow_back, 'Back', 'menu.back'),
+          _key(Icons.keyboard_arrow_down, 'Down', 'menu.down'),
+          const Spacer(),
+        ],
+      ),
+    ),
+  ];
+
+  List<Widget> _playbackKeys() => [
+    _key(Icons.pause, 'Pause', 'game.pause'),
+    _key(Icons.play_arrow, 'Resume', 'game.resume'),
+    _key(Icons.skip_next, 'Skip', 'continuous.skip'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      // A phone on its side has room for playback beside the arrows, not below.
+      final sideways =
+          bounds.maxHeight < 420 && bounds.maxWidth > bounds.maxHeight;
+      return Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 650),
+          constraints: BoxConstraints(
+            maxWidth: sideways ? double.infinity : 520,
+            maxHeight: 650,
+          ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: Column(
               children: [
                 _feedback(),
-                Expanded(
-                  child: Row(
-                    children: [
-                      const Spacer(),
-                      _key(Icons.keyboard_arrow_up, 'Up', 'menu.up'),
-                      const Spacer(),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Row(
-                    children: [
-                      _key(Icons.keyboard_arrow_left, 'Left', 'menu.left'),
-                      _key(Icons.check, 'OK', 'menu.select', primary: true),
-                      _key(Icons.keyboard_arrow_right, 'Right', 'menu.right'),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Row(
-                    children: [
-                      _key(Icons.arrow_back, 'Back', 'menu.back'),
-                      _key(Icons.keyboard_arrow_down, 'Down', 'menu.down'),
-                      const Spacer(),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: Row(
-                    children: [
-                      _key(Icons.pause, 'Pause', 'game.pause'),
-                      _key(Icons.play_arrow, 'Resume', 'game.resume'),
-                      _key(Icons.skip_next, 'Skip', 'continuous.skip'),
-                    ],
-                  ),
-                ),
+                if (sideways)
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Column(children: _navigationKeys()),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(child: Column(children: _playbackKeys())),
+                      ],
+                    ),
+                  )
+                else ...[
+                  ..._navigationKeys(),
+                  const SizedBox(height: 12),
+                  Expanded(child: Row(children: _playbackKeys())),
+                ],
               ],
             ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }

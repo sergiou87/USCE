@@ -46,7 +46,7 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
     final theme = Theme.of(context);
     final onDelete = widget.onDelete;
     return Scaffold(
-      appBar: AppBar(title: const Text('Detalle de la canción')),
+      appBar: AppBar(title: const Text('Song details')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(24),
@@ -70,14 +70,18 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
                     Text(
                       widget.title,
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     if (widget.artist.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
                         widget.artist,
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.titleMedium,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                     if (widget.details.isNotEmpty) ...[
@@ -93,7 +97,7 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
                       FilledButton.icon(
                         onPressed: () => Navigator.pop(context, true),
                         icon: const Icon(Icons.download_outlined),
-                        label: const Text('Instalar en UltraStar'),
+                        label: const Text('Install song'),
                       ),
                     ],
                     if (onDelete != null) ...[
@@ -101,7 +105,9 @@ class _SongDetailsPageState extends State<SongDetailsPage> {
                       OutlinedButton.icon(
                         onPressed: _deleting ? null : () => _delete(onDelete),
                         icon: const Icon(Icons.delete_outline),
-                        label: Text(_deleting ? 'Borrando…' : 'Borrar canción'),
+                        label: Text(
+                          _deleting ? 'Moving to trash…' : 'Move to trash',
+                        ),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: theme.colorScheme.error,
                         ),

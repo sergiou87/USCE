@@ -44,6 +44,11 @@ class OwnerInvitation {
   final String code;
 }
 
+typedef OwnerRoom = ({
+  ({String title, String artist})? playing,
+  List<OwnerRequest> requests,
+});
+
 typedef EspanaSong = ({
   String id,
   String title,
@@ -120,12 +125,23 @@ class OwnerApi {
     return token != null;
   }
 
-  Future<List<OwnerRequest>> requests() async {
+  Future<OwnerRoom> room() async {
     final data = await _post('room');
-    return (data['requests'] as List<dynamic>)
-        .map((value) => OwnerRequest.fromJson(value as Map<String, dynamic>))
-        .toList(growable: false);
+    return (
+      playing: switch (data['playing']) {
+        final Map<String, dynamic> song => (
+          title: song['title'] as String,
+          artist: song['artist'] as String? ?? '',
+        ),
+        _ => null,
+      },
+      requests: (data['requests'] as List<dynamic>)
+          .map((value) => OwnerRequest.fromJson(value as Map<String, dynamic>))
+          .toList(growable: false),
+    );
   }
+
+  Future<List<OwnerRequest>> requests() async => (await room()).requests;
 
   Future<void> approve(int id) async => _post('approve', {'id': id});
 
@@ -263,8 +279,9 @@ class OwnerRequest {
     this.title,
     this.votes,
     this.approved,
-    this.available,
-  );
+    this.available, [
+    this.catalogKey = '',
+  ]);
 
   factory OwnerRequest.fromJson(Map<String, dynamic> json) => OwnerRequest(
     json['id'] as int,
@@ -272,6 +289,7 @@ class OwnerRequest {
     json['votes'] as int,
     json['approved'] as bool,
     json['available'] as bool,
+    json['catalogKey'] as String? ?? '',
   );
 
   final int id;
@@ -279,6 +297,7 @@ class OwnerRequest {
   final int votes;
   final bool approved;
   final bool available;
+  final String catalogKey;
 }
 
 class OwnerSong {
