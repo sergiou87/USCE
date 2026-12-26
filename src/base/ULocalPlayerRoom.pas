@@ -142,7 +142,7 @@ begin
   if OwnerStatePath <> '' then FOwner := TLocalOwnerAccess.Create(FHTTP, OwnerStatePath);
   if HelperPath <> '' then FJobs := TLocalSongJobs.Create(HelperPath, SongFolder, SongRoots);
   if (CatalogHelper <> '') and FileExists(CatalogHelper) then
-    FCatalogAccount := TLocalCatalogAccount.Create(CatalogHelper);
+    FCatalogAccount := TLocalCatalogAccount.Create(CatalogHelper, FJobs);
   FSongs := TRemoteSongSnapshot.Create;
   FPublicSongs := TRemoteSongSnapshot.Create;
   FSongTitles := TStringList.Create;
@@ -593,14 +593,14 @@ end;
 
 procedure TLocalPlayerRoom.RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
 var
-  Token, Reason, Action, Username, Password: string;
+  Token, Reason, Action, Username, Password, Query, Field, CatalogId: string;
   ChartRevision: string;
   Value: TJSONData;
   Id: Cardinal;
   Song: TLocalSongRequest;
   Command: TRemoteControlCommand;
   AccountRequest: TJSONObject;
-  Direction, Volume: Integer;
+  Direction, Volume, Page: Integer;
 begin
   if FRevoking then
   begin
@@ -641,7 +641,7 @@ begin
   if Path = APIRoot + 'owner/espanaCatalog' then
   begin
     if FCatalogAccount = nil then Fail(Response, 503, 'catalog_account_unavailable')
-    else ReplyJSON(Response, 200, TJSONObject.Create(['songs', FCatalogAccount.Songs]));
+    else ReplyJSON(Response, 200, FCatalogAccount.Catalog);
     Exit;
   end;
   if Path = APIRoot + 'owner/catalogAccountAction' then
@@ -677,6 +677,36 @@ begin
         end;
         AccountRequest.Add('username', Username);
         AccountRequest.Add('password', Password);
+      end
+      else if Action = 'search' then
+      begin
+        Query := Trim(Args.Get('query', ''));
+        Field := Args.Get('field', 'title');
+        Page := Args.Get('page', 1);
+        if (Length(Query) > 384) or ((Field <> 'title') and (Field <> 'artist')) or
+          (Page < 1) or (Page > 10000) then
+        begin
+          Fail(Response, 400, 'invalid_catalog_search');
+          Exit;
+        end;
+        AccountRequest.Add('query', Query);
+        AccountRequest.Add('field', Field);
+        AccountRequest.Add('page', Page);
+      end
+      else if Action = 'install' then
+      begin
+        if (FJobs = nil) or not FJobs.Available then
+        begin
+          Fail(Response, 503, 'download_helper_unavailable');
+          Exit;
+        end;
+        CatalogId := Args.Get('id', '');
+        if (Length(CatalogId) <> 36) or (Pos(#0, CatalogId) > 0) then
+        begin
+          Fail(Response, 400, 'catalog_song_unavailable');
+          Exit;
+        end;
+        AccountRequest.Add('id', CatalogId);
       end
       else if (Action <> 'status') and (Action <> 'sign_out') and (Action <> 'verify') then
       begin

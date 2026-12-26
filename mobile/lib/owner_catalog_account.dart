@@ -30,7 +30,6 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
   bool _loadingCredentials = true;
   bool _hasSavedCredentials = false;
   bool _storageError = false;
-  List<({String title, String artist})> _songs = [];
 
   String get _storageKey => 'usce_espana_account_${widget.api.fingerprint}';
 
@@ -78,7 +77,6 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
       _action = action;
     });
     var state = 'site_unavailable';
-    List<({String title, String artist})>? songs;
     try {
       try {
         if (action == 'sign_in') {
@@ -113,13 +111,6 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
         await Future<void>.delayed(const Duration(milliseconds: 650));
       }
       if (state == 'working') state = 'site_unavailable';
-      if (state == 'signed_in' && mounted) {
-        try {
-          songs = await widget.api.espanaCatalog();
-        } on Exception {
-          songs = [];
-        }
-      }
     } on OwnerApiException catch (error) {
       state = switch (error.code) {
         'catalog_account_unavailable' || 'not_found' => 'unavailable',
@@ -140,7 +131,6 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
           _state = state;
           if (state == 'signed_in' || state == 'signed_out') {
             _signedIn = state == 'signed_in';
-            _songs = songs ?? [];
           }
           _working = false;
         });
@@ -288,17 +278,6 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
                   : _forgetCredentials,
               child: const Text('Forget saved credentials'),
             ),
-          if (_signedIn) ...[
-            const SizedBox(height: 16),
-            Text(
-              'UltraStar España catalog',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            if (_songs.isEmpty && !_working)
-              const Text('The Mac has not returned any catalog songs yet.'),
-            for (final song in _songs)
-              ListTile(title: Text(song.title), subtitle: Text(song.artist)),
-          ],
         ],
       ),
     ),

@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nsd/nsd.dart' show Service;
 
-import 'catalog.dart';
 import 'owner_page.dart';
 import 'room_theme.dart';
 import 'server.dart';
@@ -50,7 +49,6 @@ class _HomeState extends State<_Home> {
   );
   final _libraryQuery = TextEditingController();
   final _libraryScroll = ScrollController();
-  final _catalogScroll = ScrollController();
   final _downloadsScroll = ScrollController();
   UltraStarServer? _server;
   Timer? _timer;
@@ -63,7 +61,6 @@ class _HomeState extends State<_Home> {
   bool _jobsLoading = false;
   final _removingSongs = <String>{};
   final _changingJobs = <String>{};
-  bool _catalogOpened = false;
   String? _connectionError;
   String? _songsError;
   String? _jobsError;
@@ -369,7 +366,6 @@ class _HomeState extends State<_Home> {
     _address.dispose();
     _libraryQuery.dispose();
     _libraryScroll.dispose();
-    _catalogScroll.dispose();
     _downloadsScroll.dispose();
     super.dispose();
   }
@@ -383,8 +379,7 @@ class _HomeState extends State<_Home> {
     final active = _jobs.where((job) => job.active).length;
     return PrimaryScrollController(
       controller: switch (_tab) {
-        1 => _catalogScroll,
-        2 => _downloadsScroll,
+        1 => _downloadsScroll,
         _ => _libraryScroll,
       },
       child: Scaffold(
@@ -413,38 +408,20 @@ class _HomeState extends State<_Home> {
         body: SafeArea(
           child: IndexedStack(
             index: _tab,
-            children: [
-              _libraryPage(),
-              if (_catalogOpened)
-                CatalogPage(
-                  onTorrent: _install,
-                  scrollController: _catalogScroll,
-                  active: _tab == 1,
-                )
-              else
-                const SizedBox.shrink(),
-              _downloadsPage(),
-            ],
+            children: [_libraryPage(), _downloadsPage()],
           ),
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
           onDestinationSelected: (index) {
-            setState(() {
-              _tab = index;
-              if (index == 1) _catalogOpened = true;
-            });
+            setState(() => _tab = index);
             if (index == 0) unawaited(_loadSongs());
-            if (index == 2) unawaited(_loadJobs());
+            if (index == 1) unawaited(_loadJobs());
           },
           destinations: [
             const NavigationDestination(
               icon: Icon(Icons.library_music_outlined),
               label: 'Biblioteca',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.travel_explore),
-              label: 'Catálogo',
             ),
             NavigationDestination(
               icon: Badge(

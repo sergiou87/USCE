@@ -28,10 +28,23 @@ begin
           SignedIn := True;
         end
         else if Action = 'sign_out' then SignedIn := False
-        else if (Action <> 'status') and (Action <> 'verify') then Halt(1);
+        else if Action = 'install' then
+        begin
+          if not SignedIn or (TJSONObject(Request).Get('id', '') <> '00000000-0000-0000-0000-000000000001') then Halt(1);
+          WriteLn('torrent:ZDE6YWIxOmNl');
+          WriteLn('torrent_ready');
+        end
+        else if (Action <> 'status') and (Action <> 'verify') and (Action <> 'search') then Halt(1);
+        if Action = 'install' then
+        begin
+          Flush(Output);
+          Continue;
+        end;
         if SignedIn then
         begin
-          WriteLn('catalog:[{"title":"Fixture catalog song","artist":"Fixture artist"}]');
+          WriteLn('catalog:{"songs":[{"title":"Fixture catalog song","artist":"Fixture artist",',
+            '"id":"00000000-0000-0000-0000-000000000001"}],"page":',
+            TJSONObject(Request).Get('page', 1), ',"next":true}');
           WriteLn('signed_in');
         end
         else WriteLn('signed_out');
@@ -58,7 +71,7 @@ begin
     if Upload.Count <> 1 then Halt(1);
     WriteLn('{"state":"downloading","progress":25,"name":"Fixture"}');
     Flush(Output);
-    if Upload[0] = 'install' then
+    if (Upload[0] = 'install') or (Upload[0] = 'd1:ab1:ce') then
       WriteLn('{"state":"done","progress":100}')
     else if Upload[0] = 'cancel' then
     begin

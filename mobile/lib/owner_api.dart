@@ -44,6 +44,13 @@ class OwnerInvitation {
   final String code;
 }
 
+typedef EspanaSong = ({
+  String id,
+  String title,
+  String artist,
+  Uint8List? cover,
+});
+
 class OwnerApi {
   OwnerApi(this.address, this.fingerprint, {this.token})
     : _client = HttpClient(context: SecurityContext(withTrustedRoots: false)) {
@@ -170,12 +177,39 @@ class OwnerApi {
   Future<String> catalogAccount() async =>
       (await _post('catalogAccount'))['state'] as String;
 
-  Future<List<({String title, String artist})>> espanaCatalog() async {
-    final songs = (await _post('espanaCatalog'))['songs'] as List<dynamic>;
-    return [
-      for (final song in songs)
-        (title: song['title'] as String, artist: song['artist'] as String),
-    ];
+  Future<({int page, bool next, List<EspanaSong> songs})>
+  espanaCatalog() async {
+    final result = await _post('espanaCatalog');
+    return (
+      page: result['page'] as int? ?? 1,
+      next: result['next'] as bool? ?? false,
+      songs: [
+        for (final song in result['songs'] as List<dynamic>)
+          (
+            id: song['id'] as String? ?? '',
+            title: song['title'] as String,
+            artist: song['artist'] as String,
+            cover: switch (song['cover']) {
+              final String data => base64Decode(data),
+              _ => null,
+            },
+          ),
+      ],
+    );
+  }
+
+  Future<String> runEspanaCatalogAction(
+    String action,
+    Map<String, Object> values,
+  ) async {
+    await _post('catalogAccountAction', {'action': action, ...values});
+    final timer = Stopwatch()..start();
+    while (timer.elapsed < const Duration(seconds: 30)) {
+      final state = await catalogAccount();
+      if (state != 'working') return state;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return 'site_unavailable';
   }
 
   Future<void> catalogAccountAction(

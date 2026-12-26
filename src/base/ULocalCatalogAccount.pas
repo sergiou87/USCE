@@ -5,7 +5,7 @@ unit ULocalCatalogAccount;
 
 interface
 
-uses Classes, SysUtils, Process, fpjson;
+uses Classes, SysUtils, Process, fpjson, ULocalSongJobs;
 
 type
   TLocalCatalogAccount = class(TThread)
@@ -15,27 +15,32 @@ type
     FHelper, FPending, FState, FCatalog: string;
     FBusy: Boolean;
     FChild: TProcess;
-    function RunHelper(const Payload: string; out Catalog: string): string;
+    FJobs: TLocalSongJobs;
+    function RunHelper(const Payload: string; out Catalog, Torrent: string): string;
   protected
     procedure Execute; override;
   public
-    constructor Create(const Helper: string);
+    constructor Create(const Helper: string; Jobs: TLocalSongJobs);
     destructor Destroy; override;
     function Enqueue(const Payload: string): Boolean;
     function State: string;
-    function Songs: TJSONArray;
+    function Catalog: TJSONObject;
   end;
 
 implementation
 
-uses jsonparser{$IFDEF DARWIN}, BaseUnix{$ENDIF};
+uses jsonparser, base64{$IFDEF DARWIN}, BaseUnix{$ENDIF};
 
-constructor TLocalCatalogAccount.Create(const Helper: string);
+const MaxTorrentBytes = 2 * 1024 * 1024;
+      MaxTorrentEncoding = ((MaxTorrentBytes + 2) div 3) * 4;
+
+constructor TLocalCatalogAccount.Create(const Helper: string; Jobs: TLocalSongJobs);
 begin
   inherited Create(True);
   InitCriticalSection(FLock);
   FWake := RTLEventCreate;
   FHelper := Helper;
+  FJobs := Jobs;
   FState := 'unknown';
   Start;
 end;
@@ -75,11 +80,13 @@ begin
   end;
 end;
 
-function TLocalCatalogAccount.Songs: TJSONArray;
+function TLocalCatalogAccount.Catalog: TJSONObject;
 var
   Snapshot: string;
-  Data, Row: TJSONData;
-  Title, Artist: string;
+  Data, Rows, Row: TJSONData;
+  Songs: TJSONArray;
+  Title, Artist, Id, Cover: string;
+  Page: TJSONObject;
   I: Integer;
 begin
   EnterCriticalSection(FLock);
@@ -88,7 +95,8 @@ begin
   finally
     LeaveCriticalSection(FLock);
   end;
-  Result := TJSONArray.Create;
+  Songs := TJSONArray.Create;
+  Result := TJSONObject.Create(['songs', Songs]);
   if Snapshot = '' then Exit;
   try
     Data := GetJSON(Snapshot);
@@ -96,31 +104,43 @@ begin
     Exit;
   end;
   try
-    if not (Data is TJSONArray) then Exit;
-    for I := 0 to TJSONArray(Data).Count - 1 do
+    if not (Data is TJSONObject) then Exit;
+    Page := TJSONObject(Data);
+    Rows := Page.Find('songs');
+    if not (Rows is TJSONArray) then Exit;
+    Result.Add('page', Page.Get('page', 1));
+    Result.Add('next', Page.Get('next', False));
+    for I := 0 to TJSONArray(Rows).Count - 1 do
     begin
-      if Result.Count >= 30 then Break;
-      Row := TJSONArray(Data).Items[I];
+      if Songs.Count >= 30 then Break;
+      Row := TJSONArray(Rows).Items[I];
       if not (Row is TJSONObject) then Continue;
       Title := TJSONObject(Row).Get('title', '');
       Artist := TJSONObject(Row).Get('artist', '');
+      Id := TJSONObject(Row).Get('id', '');
+      Cover := TJSONObject(Row).Get('cover', '');
       if (Title <> '') and (Artist <> '') then
-        Result.Add(TJSONObject.Create(['title', Title, 'artist', Artist]));
+      begin
+        Row := TJSONObject.Create(['title', Title, 'artist', Artist, 'id', Id]);
+        if (Cover <> '') and (Length(Cover) <= 43692) then TJSONObject(Row).Add('cover', Cover);
+        Songs.Add(Row);
+      end;
     end;
   finally
     Data.Free;
   end;
 end;
 
-function TLocalCatalogAccount.RunHelper(const Payload: string; out Catalog: string): string;
+function TLocalCatalogAccount.RunHelper(const Payload: string; out Catalog, Torrent: string): string;
 var
   Deadline: QWord;
   Request, Output, Reply: string;
-  Buffer: array[0..255] of AnsiChar;
+  Buffer: array[0..8191] of AnsiChar;
   Count, Available, LineEnd: Integer;
 begin
   Result := 'site_unavailable';
   Catalog := '';
+  Torrent := '';
   if Assigned(FChild) and not FChild.Running then FreeAndNil(FChild);
   try
     if not Assigned(FChild) then
@@ -151,16 +171,20 @@ begin
             if LineEnd = 0 then Break;
             Reply := Trim(Copy(Output, 1, LineEnd - 1));
             Delete(Output, 1, LineEnd);
-            if (Copy(Reply, 1, 8) = 'catalog:') and (Length(Reply) <= 32776) then
+            if (Copy(Reply, 1, 8) = 'catalog:') and (Length(Reply) <= 1536 * 1024 + 8) then
               Catalog := Copy(Reply, 9, MaxInt);
+            if (Copy(Reply, 1, 8) = 'torrent:') and (Length(Reply) <= MaxTorrentEncoding + 8) then
+              Torrent := Copy(Reply, 9, MaxInt);
             // WKWebView may emit OS diagnostics as well as our result line.
             if (Reply = 'signed_in') or (Reply = 'signed_out') or (Reply = 'verification_required') or
               (Reply = 'login_failed') or (Reply = 'login_form_invalid') or
               (Reply = 'password_rejected') or
+              (Reply = 'catalog_login_required') or (Reply = 'catalog_song_unavailable') or
+              (Reply = 'torrent_ready') or (Reply = 'catalog_download_failed') or
               (Reply = 'logout_failed') or (Reply = 'unexpected_page') or
               (Reply = 'site_unavailable') then Exit(Reply);
           until False;
-          if Length(Output) > 33024 then Output := '';
+          if Length(Output) > MaxTorrentEncoding + SizeOf(Buffer) then Output := '';
         end;
       end
       else if not FChild.Running then Break
@@ -175,7 +199,7 @@ end;
 
 procedure TLocalCatalogAccount.Execute;
 var
-  Payload, Outcome, Catalog: string;
+  Payload, Outcome, Snapshot, Torrent, Error: string;
   {$IFDEF DARWIN}BlockedSignals: TSigSet;{$ENDIF}
 begin
   {$IFDEF DARWIN}
@@ -197,13 +221,29 @@ begin
       LeaveCriticalSection(FLock);
     end;
     if Payload = '' then Continue;
-    Outcome := RunHelper(Payload, Catalog);
+    Outcome := RunHelper(Payload, Snapshot, Torrent);
     Payload := '';
+    if Outcome = 'torrent_ready' then
+    begin
+      Outcome := 'catalog_download_failed';
+      try
+        Torrent := DecodeStringBase64(Torrent, True);
+        if not Terminated and (Length(Torrent) > 0) and (Length(Torrent) <= MaxTorrentBytes) and
+          (Torrent[1] = 'd') and Assigned(FJobs) then
+        begin
+          if FJobs.Enqueue(Torrent, Error) then Outcome := 'install_queued'
+          else Outcome := Error;
+        end;
+      except
+        Outcome := 'catalog_download_failed';
+      end;
+    end;
+    Torrent := '';
     EnterCriticalSection(FLock);
     try
       FState := Outcome;
-      if Outcome = 'signed_in' then FCatalog := Catalog
-      else if Outcome = 'signed_out' then FCatalog := '';
+      if Outcome = 'signed_in' then FCatalog := Snapshot
+      else if (Outcome = 'signed_out') or (Outcome = 'catalog_login_required') then FCatalog := '';
       FBusy := False;
     finally
       LeaveCriticalSection(FLock);

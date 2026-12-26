@@ -138,10 +138,14 @@ def run_room(fixture, library, state, helper, dart, mobile):
 
             account_action({'action': 'status'}, 'signed_out')
             account_action(credentials, 'signed_in')
+            song_id = '00000000-0000-0000-0000-000000000001'
             assert owner_call('espanaCatalog', {}, owner) == (200, {
-                'songs': [{'title': 'Fixture catalog song', 'artist': 'Fixture artist'}],
+                'songs': [{'title': 'Fixture catalog song', 'artist': 'Fixture artist', 'id': song_id}],
+                'page': 1, 'next': True,
             })
             assert owner_call('espanaCatalog', {}, player)[0] == 401
+            account_action({'action': 'search', 'field': 'artist', 'query': 'Fixture artist', 'page': 2}, 'signed_in')
+            assert owner_call('espanaCatalog', {}, owner)[1]['page'] == 2
             account_action({'action': 'status'}, 'signed_in')
             account_action({'action': 'verify'}, 'signed_in')
             account_action({'action': 'sign_out'}, 'signed_out')
@@ -168,6 +172,12 @@ def run_room(fixture, library, state, helper, dart, mobile):
                         raise AssertionError(job)
                     time.sleep(.025)
                 raise AssertionError(f'Expected download state {expected}, last seen {job}')
+
+            account_action(credentials, 'signed_in')
+            account_action({'action': 'install', 'id': song_id}, 'install_queued')
+            assert download_state('refreshing')['progress'] == 100
+            assert game('refresh') == 'refreshed'
+            assert download_state('done')['name'] == 'Fixture'
 
             assert owner_call('download', b'install', player)[0] == 401
             assert owner_call('download', b'install', owner)[0] == 202

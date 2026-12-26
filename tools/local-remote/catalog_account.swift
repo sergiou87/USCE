@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import os
 import WebKit
 
@@ -6,6 +7,10 @@ struct AccountRequest: Decodable {
     let action: String
     var username: String?
     var password: String?
+    var query: String? = nil
+    var field: String? = nil
+    var page: Int? = nil
+    var id: String? = nil
 }
 
 let catalog = URL(string: "https://ultrastar-es.org/es/canciones")!
@@ -16,6 +21,54 @@ func official(_ url: URL?) -> Bool {
     guard let url, let host = url.host else { return false }
     return url.scheme == "https" && ["ultrastar-es.org", "www.ultrastar-es.org"].contains(host)
         && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
+}
+
+private func isCatalogCover(_ url: URL?) -> Bool {
+    guard let url, let host = url.host, url.scheme == "https", url.user == nil,
+          url.password == nil, url.port == nil || url.port == 443 else { return false }
+    return official(url) || host.range(of: #"^img[0-9]+\.ultrastar-es\.org$"#, options: .regularExpression) != nil
+}
+
+private final class CoverRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(isCatalogCover(request.url) && request.url?.host == task.originalRequest?.url?.host ? request : nil)
+    }
+}
+
+private func catalogCover(_ address: String, origin: URL, session: URLSession, userAgent: String,
+                          clearance: [HTTPCookie]) async -> String {
+    guard let url = URL(string: address), isCatalogCover(url) else { return "" }
+    var request = URLRequest(url: url, timeoutInterval: 2)
+    request.setValue(origin.absoluteString, forHTTPHeaderField: "Referer")
+    request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+    let cookies = clearance.filter { cookie in
+        guard let host = url.host else { return false }
+        let domain = cookie.domain.lowercased()
+        guard host == domain || (domain.hasPrefix(".") && host.hasSuffix(domain)) else { return false }
+        return url.path == cookie.path || url.path.hasPrefix(cookie.path.hasSuffix("/") ? cookie.path : cookie.path + "/")
+    }
+    request.setValue(HTTPCookie.requestHeaderFields(with: cookies)["Cookie"], forHTTPHeaderField: "Cookie")
+    do {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.mimeType?.hasPrefix("image/") == true, http.expectedContentLength <= 512 * 1024 else { return "" }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < 512 * 1024 else { return "" }
+            data.append(byte)
+        }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                       kCGImageSourceCreateThumbnailWithTransform: true,
+                                       kCGImageSourceThumbnailMaxPixelSize: 240]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return "" }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, "public.jpeg" as CFString, 1, nil) else { return "" }
+        CGImageDestinationAddImage(destination, thumbnail, [kCGImageDestinationLossyCompressionQuality: 0.65] as CFDictionary)
+        guard CGImageDestinationFinalize(destination), output.length <= 32768 else { return "" }
+        return (output as Data).base64EncodedString()
+    } catch { return "" }
 }
 
 final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate {
@@ -29,6 +82,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private var window: NSWindow?
     private var confirmingVerification = false
     private var canResumeLoginPage = false
+    private var torrents: [String: URL] = [:]
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -51,7 +105,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 guard let line else { NSApp.terminate(nil); return }
                 guard line.utf8.count <= 2048,
                       let request = try? JSONDecoder().decode(AccountRequest.self, from: Data(line.utf8)),
-                      ["status", "sign_in", "sign_out", "verify"].contains(request.action) else {
+                      ["status", "sign_in", "sign_out", "verify", "search", "install"].contains(request.action) else {
                     self.finish("unexpected_request")
                     return
                 }
@@ -70,7 +124,8 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         canResumeLoginPage = false
         let interactive = request.action == "verify"
         log.info("Starting account action \(request.action, privacy: .public), resuming page: \(resumeLogin)")
-        deadline = Timer.scheduledTimer(withTimeInterval: interactive ? 120 : 15, repeats: false) { [weak self] _ in
+        let seconds: TimeInterval = interactive ? 120 : request.action == "install" ? 22 : 15
+        deadline = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.finish(self.challenge || interactive ? "verification_required" : "site_unavailable")
         }
@@ -79,7 +134,18 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             inspectPage()
             return
         }
-        if request.action == "sign_in" || interactive { openLogin() }
+        if request.action == "search" {
+            var url = URLComponents(url: catalog, resolvingAgainstBaseURL: false)!
+            let query = request.query ?? ""
+            url.queryItems = [URLQueryItem(name: "pagina", value: String(request.page ?? 1))]
+            if !query.isEmpty {
+                url.queryItems?.append(URLQueryItem(name: request.field == "artist" ? "artista" : "cancion", value: query))
+            }
+            view.load(URLRequest(url: url.url!))
+        } else if request.action == "install" {
+            guard let id = request.id, let torrent = torrents[id] else { finish("catalog_song_unavailable"); return }
+            Task { await fetchTorrent(torrent) }
+        } else if request.action == "sign_in" || interactive { openLogin() }
         else { view.load(URLRequest(url: catalog)) }
     }
 
@@ -136,6 +202,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         canResumeLoginPage = request.action == "sign_in"
             && (state == "login_failed" || state == "login_form_invalid" || state == "verification_required" || state == "unexpected_page")
         navigation += 1
+        if state == "signed_out" || state == "catalog_login_required" { torrents.removeAll() }
         deadline?.invalidate()
         deadline = nil
         request = AccountRequest(action: "", username: nil, password: nil)
@@ -147,7 +214,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             self.window = nil
             NSApp.setActivationPolicy(.prohibited)
         }
-        // Only fixed result codes cross the private pipe.
+        // The result line contains only a fixed status code.
         print(state)
         fflush(stdout)
         receive()
@@ -159,7 +226,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             return
         }
         let step = navigation
-        let songs = try? await view.callAsyncJavaScript("""
+        let response = try? await view.callAsyncJavaScript("""
             const songs = [];
             for (const heading of document.querySelectorAll('h2,h3,h4')) {
               const artists = [...heading.querySelectorAll('a[href]')].filter(link => {
@@ -175,17 +242,125 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
               range.setStartAfter(artists[artists.length - 1]);
               const title = range.toString().replace(/\\s+/g, ' ').trim().replace(/^[-–—:·|]\\s*/, '');
               const artist = artists.map(link => link.textContent.trim()).join(', ');
-              if (title && artist) songs.push({title: title.slice(0, 180), artist: artist.slice(0, 180)});
+              const row = heading.closest('li,article,tr,.card');
+              const images = [...(row?.querySelectorAll('img') || [])];
+              const image = images.find(item => item.naturalWidth >= 64 && item.naturalHeight >= 64)
+                || images.find(item => !item.width || !item.height || (item.width >= 48 && item.height >= 48));
+              const source = image?.dataset.src || image?.dataset.lazySrc || image?.currentSrc || image?.getAttribute('src')
+                || (row?.querySelector('[style*="background-image"]')?.style.backgroundImage || row?.style.backgroundImage)
+                  ?.match(/^url\\(["']?(.*?)["']?\\)$/)?.[1];
+              let cover = '';
+              try { if (source) cover = new URL(source, location.href).href; } catch {}
+              const links = [...(row?.querySelectorAll('a[href*="/canciones/descargar/torrent/"]') || [])];
+              const torrents = [...new Set(links.flatMap(link => {
+                try {
+                  const url = new URL(link.href);
+                  return url.origin === location.origin && /^\\/(es|en)\\/canciones\\/descargar\\/torrent\\//.test(url.pathname)
+                    ? [url.href] : [];
+                } catch { return []; }
+              }))];
+              if (title && artist) songs.push({title: title.slice(0, 180), artist: artist.slice(0, 180),
+                torrent: torrents.length === 1 ? torrents[0] : '', cover});
               if (songs.length === 30) break;
             }
-            return songs;
-            """, contentWorld: .defaultClient) as? [[String: String]]
+            const current = new URL(location.href);
+            const page = Number(current.searchParams.get('pagina') || 1);
+            current.searchParams.delete('pagina');
+            current.searchParams.sort();
+            const next = [...document.querySelectorAll('a[href]')].some(link => {
+              try {
+                const target = new URL(link.href);
+                if (target.origin !== current.origin || target.pathname !== current.pathname ||
+                    Number(target.searchParams.get('pagina')) !== page + 1) return false;
+                target.searchParams.delete('pagina');
+                target.searchParams.sort();
+                return target.search === current.search;
+              } catch { return false; }
+            });
+            return {songs, page, next, userAgent: navigator.userAgent};
+            """, contentWorld: .defaultClient) as? [String: Any]
         guard step == navigation else { return }
-        if let songs, let payload = try? JSONSerialization.data(withJSONObject: songs), payload.count <= 32768 {
+        if let response, let songs = response["songs"] as? [[String: String]],
+           let host = view.url?.host, let origin = URL(string: "https://\(host)/") {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpShouldSetCookies = false
+            configuration.timeoutIntervalForResource = 3
+            let session = URLSession(configuration: configuration, delegate: CoverRedirects(), delegateQueue: nil)
+            let userAgent = response["userAgent"] as? String ?? ""
+            let clearance = await view.configuration.websiteDataStore.httpCookieStore.allCookies().filter { $0.name == "cf_clearance" }
+            let covers = await withTaskGroup(of: (Int, String).self) { group in
+                for (index, song) in songs.enumerated() {
+                    let address = song["cover"] ?? ""
+                    group.addTask { (index, await catalogCover(address, origin: origin, session: session,
+                                                               userAgent: userAgent, clearance: clearance)) }
+                }
+                var result: [Int: String] = [:]
+                for await (index, cover) in group where !cover.isEmpty { result[index] = cover }
+                return result
+            }
+            session.finishTasksAndInvalidate()
+            guard step == navigation else { return }
+            torrents.removeAll(keepingCapacity: true)
+            let rows = songs.enumerated().map { index, song -> [String: String] in
+                var row = ["title": song["title"] ?? "", "artist": song["artist"] ?? ""]
+                if let cover = covers[index] { row["cover"] = cover }
+                if let link = song["torrent"], let url = URL(string: link), official(url), url.host == view.url?.host {
+                    let id = UUID().uuidString
+                    torrents[id] = url
+                    row["id"] = id
+                }
+                return row
+            }
+            let output: [String: Any] = ["songs": rows, "page": response["page"] ?? 1, "next": response["next"] ?? false]
+            guard let payload = try? JSONSerialization.data(withJSONObject: output), payload.count <= 1536 * 1024 else {
+                finish("unexpected_page"); return
+            }
             print("catalog:" + String(decoding: payload, as: UTF8.self))
-            log.info("Read \(songs.count) catalog songs from the signed-in site")
+            log.info("Read \(songs.count) catalog songs and \(covers.count) covers from the signed-in site")
+        } else {
+            finish("unexpected_page"); return
         }
         finish("signed_in")
+    }
+
+    private func fetchTorrent(_ url: URL) async {
+        let step = navigation
+        let response = try? await view.callAsyncJavaScript("""
+            const target = new URL(address);
+            if (target.origin !== location.origin || !/^\\/(es|en)\\/canciones\\/descargar\\/torrent\\/(?:[A-Za-z0-9_+=/-]|%2[BbFf]|%3[Dd])+$/.test(target.pathname)) return {};
+            const timeout = new AbortController();
+            const timer = setTimeout(() => timeout.abort(), 15000);
+            try {
+              const result = await fetch(target, {mode: 'same-origin', credentials: 'same-origin', signal: timeout.signal});
+              if (result.headers.get('cf-mitigated')?.toLowerCase() === 'challenge') return {state: 'verification_required'};
+              const final = new URL(result.url || target.href);
+              if (result.status === 401 || (final.pathname === '/foro/ucp.php' && final.searchParams.get('mode') === 'login'))
+                return {state: 'catalog_login_required'};
+              if (!result.ok || !result.body || /text\\/html|application\\/xhtml/i.test(result.headers.get('content-type') || '')) return {};
+              const limit = 2 * 1024 * 1024;
+              const reader = result.body.getReader();
+              const parts = [];
+              let length = 0;
+              for (;;) {
+                const {value, done} = await reader.read();
+                if (done) break;
+                length += value.length;
+                if (length > limit) { await reader.cancel(); return {}; }
+                for (let offset = 0; offset < value.length; offset += 8192)
+                  parts.push(String.fromCharCode(...value.subarray(offset, offset + 8192)));
+              }
+              if (!parts[0]?.startsWith('d')) return {};
+              return {data: btoa(parts.join(''))};
+            } catch { return {}; }
+            finally { clearTimeout(timer); }
+            """, arguments: ["address": url.absoluteString], contentWorld: .defaultClient) as? [String: String]
+        guard step == navigation else { return }
+        if let data = response?["data"], data.utf8.count <= ((2 * 1024 * 1024 + 2) / 3) * 4 {
+            print("torrent:" + data)
+            finish("torrent_ready")
+        } else {
+            finish(response?["state"] ?? "catalog_download_failed")
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -282,6 +457,11 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                     if signedIn { await finishSignedIn(onCatalog: true) }
                     else { finish("signed_out") }
                 }
+            case "search":
+                if signedIn && onCatalog { await finishSignedIn(onCatalog: true) }
+                else { finish("catalog_login_required") }
+            case "install":
+                break
             default:
                 if signedIn { await finishSignedIn(onCatalog: onCatalog) }
                 else { finish(onCatalog || loginForm ? "signed_out" : "unexpected_page") }

@@ -32,10 +32,11 @@ computer in iOS Keychain or encrypted Android storage. Use **Forget saved
 credentials** to remove them from the phone.
 If the site requires an interactive browser check, choose **Continue on Mac**
 to open the same WebKit session. Complete the check there and choose
-**Check catalog**. The existing catalog browser in Flutter uses its own session;
-signing in on the Mac doesn't sign in to that browser.
-Once signed in, the account page shows the first 30 title/artist entries
-read from the website by the Mac helper.
+**Check catalog**. In **Song management → Browse UltraStar España**, the owner
+can search by title or artist and page through results. An install sends only a
+catalog result ID to USCE. The Mac retrieves the torrent in its signed-in
+session and queues it in the existing song installer. The phone can still
+import a local `.torrent` file separately.
 
 Install from UltraStar España or import a `.torrent` in the owner app. The
 helper is launched on demand and uses the `-songpath` directory if one was

@@ -5,9 +5,9 @@ import 'package:file_picker/file_picker.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
-import 'catalog.dart';
 import 'owner_api.dart';
 import 'owner_catalog_account.dart';
+import 'owner_espana_catalog.dart';
 import 'server.dart' show DownloadJob, torrentLimit;
 
 class OwnerDownloadsPage extends StatefulWidget {
@@ -119,7 +119,8 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => _OwnerCatalog(onTorrent: _submit),
+        builder: (_) =>
+            OwnerEspanaCatalog(api: widget.api, canInstall: _available),
       ),
     );
     if (mounted) await _refresh();
@@ -174,7 +175,7 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
-                  onPressed: canStart ? _openCatalog : null,
+                  onPressed: _working ? null : _openCatalog,
                   icon: const Icon(Icons.travel_explore),
                   label: const Text('Browse UltraStar España'),
                 ),
@@ -208,33 +209,4 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
             ),
     );
   }
-}
-
-class _OwnerCatalog extends StatefulWidget {
-  const _OwnerCatalog({required this.onTorrent});
-
-  final Future<void> Function(Uint8List) onTorrent;
-
-  @override
-  State<_OwnerCatalog> createState() => _OwnerCatalogState();
-}
-
-class _OwnerCatalogState extends State<_OwnerCatalog> {
-  final _scroll = ScrollController();
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('UltraStar España')),
-    body: CatalogPage(
-      onTorrent: widget.onTorrent,
-      scrollController: _scroll,
-      active: true,
-    ),
-  );
 }
