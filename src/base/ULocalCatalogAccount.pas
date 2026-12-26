@@ -13,6 +13,10 @@ type
     FLock: TRTLCriticalSection;
     FWake: PRTLEvent;
     FHelper, FPending, FState, FCatalog: string;
+    FPendingGuest: string;
+    FGuestStates, FGuestCatalogs: TStringList;
+    FPendingRequest, FPendingTitle, FPendingCover: string;
+    FRequests: TJSONArray;
     FBusy: Boolean;
     FChild: TProcess;
     FJobs: TLocalSongJobs;
@@ -22,9 +26,13 @@ type
   public
     constructor Create(const Helper: string; Jobs: TLocalSongJobs);
     destructor Destroy; override;
-    function Enqueue(const Payload: string): Boolean;
+    function Enqueue(const Payload: string; const Guest: string = ''): Boolean;
     function State: string;
-    function Catalog: TJSONObject;
+    function Catalog(const Guest: string = ''): TJSONObject;
+    function RequestDownload(const Guest, Id: string): Boolean;
+    function DownloadRequests: TJSONArray;
+    function DismissDownload(const Id: string): Boolean;
+    function Install(const Id: string; Requested: Boolean): string;
   end;
 
 implementation
@@ -42,6 +50,11 @@ begin
   FHelper := Helper;
   FJobs := Jobs;
   FState := 'unknown';
+  FRequests := TJSONArray.Create;
+  FGuestStates := TStringList.Create;
+  FGuestCatalogs := TStringList.Create;
+  FGuestStates.CaseSensitive := True;
+  FGuestCatalogs.CaseSensitive := True;
   Start;
 end;
 
@@ -50,20 +63,35 @@ begin
   Terminate;
   RTLEventSetEvent(FWake);
   WaitFor;
+  FRequests.Free;
+  FGuestStates.Free;
+  FGuestCatalogs.Free;
   RTLEventDestroy(FWake);
   DoneCriticalSection(FLock);
   inherited;
 end;
 
-function TLocalCatalogAccount.Enqueue(const Payload: string): Boolean;
+function TLocalCatalogAccount.Enqueue(const Payload, Guest: string): Boolean;
 begin
   EnterCriticalSection(FLock);
   try
     Result := not FBusy and not Terminated;
     if not Result then Exit;
     FPending := Payload;
+    FPendingGuest := Guest;
+    FPendingRequest := '';
     FBusy := True;
-    FState := 'working';
+    if Guest = '' then FState := 'working'
+    else
+    begin
+      if (FGuestStates.IndexOfName(Guest) < 0) and (FGuestStates.Count >= 8) then
+      begin
+        FGuestCatalogs.Values[FGuestStates.Names[0]] := '';
+        FGuestStates.Delete(0);
+      end;
+      FGuestCatalogs.Values[Guest] := '';
+      FGuestStates.Values[Guest] := 'working';
+    end;
     RTLEventSetEvent(FWake);
   finally
     LeaveCriticalSection(FLock);
@@ -80,23 +108,31 @@ begin
   end;
 end;
 
-function TLocalCatalogAccount.Catalog: TJSONObject;
+function TLocalCatalogAccount.Catalog(const Guest: string): TJSONObject;
 var
   Snapshot: string;
   Data, Rows, Row: TJSONData;
   Songs: TJSONArray;
-  Title, Artist, Id, Cover: string;
+  Title, Artist, Id, Cover, GuestState: string;
   Page: TJSONObject;
   I: Integer;
 begin
   EnterCriticalSection(FLock);
   try
-    Snapshot := FCatalog;
+    GuestState := '';
+    if Guest = '' then Snapshot := FCatalog
+    else
+    begin
+      Snapshot := FGuestCatalogs.Values[Guest];
+      GuestState := FGuestStates.Values[Guest];
+      if GuestState = '' then GuestState := 'expired';
+    end;
   finally
     LeaveCriticalSection(FLock);
   end;
   Songs := TJSONArray.Create;
   Result := TJSONObject.Create(['songs', Songs]);
+  if GuestState <> '' then Result.Add('state', GuestState);
   if Snapshot = '' then Exit;
   try
     Data := GetJSON(Snapshot);
@@ -128,6 +164,136 @@ begin
     end;
   finally
     Data.Free;
+  end;
+end;
+
+function FindCatalogSong(const Snapshot, Id: string): TJSONObject;
+var Data, Rows, Row: TJSONData; I: Integer;
+begin
+  Result := nil;
+  if (Snapshot = '') or (Id = '') then Exit;
+  Data := GetJSON(Snapshot);
+  try
+    if not (Data is TJSONObject) then Exit;
+    Rows := TJSONObject(Data).Find('songs');
+    if not (Rows is TJSONArray) then Exit;
+    for I := 0 to TJSONArray(Rows).Count - 1 do
+    begin
+      Row := TJSONArray(Rows).Items[I];
+      if (Row is TJSONObject) and (TJSONObject(Row).Get('id', '') = Id) then
+        Exit(TJSONObject(Row.Clone));
+    end;
+  finally
+    Data.Free;
+  end;
+end;
+
+function TLocalCatalogAccount.RequestDownload(const Guest, Id: string): Boolean;
+var Song: TJSONObject; I: Integer;
+begin
+  Result := False;
+  EnterCriticalSection(FLock);
+  try
+    if FGuestStates.Values[Guest] <> 'signed_in' then Exit;
+    Song := FindCatalogSong(FGuestCatalogs.Values[Guest], Id);
+    if Song = nil then Exit;
+    if Song.Get('download', '') = '' then
+    begin
+      Song.Free;
+      Exit;
+    end;
+    for I := 0 to FRequests.Count - 1 do
+      if FRequests.Objects[I].Get('id', '') = Id then
+      begin
+        Song.Free;
+        Exit(True);
+      end;
+    if FRequests.Count >= 24 then
+    begin
+      Song.Free;
+      Exit;
+    end;
+    FRequests.Add(Song);
+    Result := True;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalCatalogAccount.DownloadRequests: TJSONArray;
+var I: Integer; Song: TJSONObject;
+begin
+  Result := TJSONArray.Create;
+  EnterCriticalSection(FLock);
+  try
+    for I := 0 to FRequests.Count - 1 do
+    begin
+      Song := TJSONObject(FRequests.Objects[I].Clone);
+      Song.Delete('download');
+      Result.Add(Song);
+    end;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalCatalogAccount.DismissDownload(const Id: string): Boolean;
+var I: Integer;
+begin
+  Result := False;
+  EnterCriticalSection(FLock);
+  try
+    if FBusy and (FPendingRequest = Id) then Exit;
+    for I := 0 to FRequests.Count - 1 do
+      if FRequests.Objects[I].Get('id', '') = Id then
+      begin
+        FRequests.Delete(I);
+        Exit(True);
+      end;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TLocalCatalogAccount.Install(const Id: string; Requested: Boolean): string;
+var Song, Payload: TJSONObject; I: Integer;
+begin
+  EnterCriticalSection(FLock);
+  try
+    if FBusy or Terminated then Exit('catalog_account_busy');
+    if not Assigned(FJobs) or not FJobs.Available then Exit('download_helper_unavailable');
+    Song := nil;
+    if Requested then
+    begin
+      for I := 0 to FRequests.Count - 1 do
+        if FRequests.Objects[I].Get('id', '') = Id then
+        begin
+          Song := TJSONObject(FRequests.Objects[I].Clone);
+          Break;
+        end;
+    end
+    else Song := FindCatalogSong(FCatalog, Id);
+    if Song = nil then Exit('catalog_song_unavailable');
+    try
+      Payload := TJSONObject.Create(['action', 'install', 'id', Id, 'download', Song.Get('download', '')]);
+      try
+        FPending := Payload.AsJSON;
+      finally
+        Payload.Free;
+      end;
+      FPendingGuest := '';
+      FPendingTitle := Song.Get('title', '');
+      FPendingCover := Song.Get('cover', '');
+      if Requested then FPendingRequest := Id else FPendingRequest := '';
+      FBusy := True;
+      FState := 'working';
+      RTLEventSetEvent(FWake);
+      Result := '';
+    finally
+      Song.Free;
+    end;
+  finally
+    LeaveCriticalSection(FLock);
   end;
 end;
 
@@ -193,13 +359,14 @@ begin
   except
     Result := 'site_unavailable';
   end;
-  if FChild.Running then FChild.Terminate(1);
+  if Assigned(FChild) and FChild.Running then FChild.Terminate(1);
   FreeAndNil(FChild);
 end;
 
 procedure TLocalCatalogAccount.Execute;
 var
-  Payload, Outcome, Snapshot, Torrent, Error: string;
+  Payload, Outcome, Snapshot, Torrent, Error, Guest, Cover, Title: string;
+  I: Integer;
   {$IFDEF DARWIN}BlockedSignals: TSigSet;{$ENDIF}
 begin
   {$IFDEF DARWIN}
@@ -217,6 +384,11 @@ begin
     try
       Payload := FPending;
       FPending := '';
+      Guest := FPendingGuest;
+      Title := FPendingTitle;
+      Cover := FPendingCover;
+      FPendingTitle := '';
+      FPendingCover := '';
     finally
       LeaveCriticalSection(FLock);
     end;
@@ -231,7 +403,7 @@ begin
         if not Terminated and (Length(Torrent) > 0) and (Length(Torrent) <= MaxTorrentBytes) and
           (Torrent[1] = 'd') and Assigned(FJobs) then
         begin
-          if FJobs.Enqueue(Torrent, Error) then Outcome := 'install_queued'
+          if FJobs.Enqueue(Torrent, Error, Title, Cover) then Outcome := 'install_queued'
           else Outcome := Error;
         end;
       except
@@ -241,9 +413,28 @@ begin
     Torrent := '';
     EnterCriticalSection(FLock);
     try
-      FState := Outcome;
-      if Outcome = 'signed_in' then FCatalog := Snapshot
-      else if (Outcome = 'signed_out') or (Outcome = 'catalog_login_required') then FCatalog := '';
+      if Guest = '' then
+      begin
+        FState := Outcome;
+        if Outcome = 'signed_in' then FCatalog := Snapshot;
+      end
+      else
+      begin
+        FGuestStates.Values[Guest] := Outcome;
+        if Outcome = 'signed_in' then FGuestCatalogs.Values[Guest] := Snapshot;
+      end;
+      if (Outcome = 'signed_out') or (Outcome = 'catalog_login_required') then
+      begin
+        FCatalog := '';
+        FGuestCatalogs.Clear;
+        FGuestStates.Clear;
+        if Guest <> '' then FGuestStates.Values[Guest] := Outcome;
+        if (Guest <> '') and (FState = 'signed_in') then FState := 'signed_out';
+      end;
+      if (Outcome = 'install_queued') and (FPendingRequest <> '') then
+        for I := FRequests.Count - 1 downto 0 do
+          if FRequests.Objects[I].Get('id', '') = FPendingRequest then FRequests.Delete(I);
+      FPendingRequest := '';
       FBusy := False;
     finally
       LeaveCriticalSection(FLock);

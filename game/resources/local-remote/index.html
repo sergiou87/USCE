@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#121019">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
   <title>UltraStar Player Room</title>
   <link rel="stylesheet" href="/room.css">
   <script src="/room.js" defer></script>
@@ -55,6 +55,10 @@
         <button aria-controls="approved" aria-pressed="false">Queue <span id="queue-count"></span></button>
       </nav>
       <section id="browse" aria-label="Songs">
+        <div class="song-sources" role="group" aria-label="Song source">
+          <button id="installed-source" type="button" aria-pressed="true">Installed</button>
+          <button id="espana-source" type="button" aria-pressed="false">UltraStar España</button>
+        </div>
         <label class="search">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
@@ -62,6 +66,11 @@
           <span class="sr">Search by title or artist</span>
           <input id="search" type="search" placeholder="Search by title or artist" autocomplete="off" maxlength="96">
         </label>
+        <form id="espana-search" hidden>
+          <label for="espana-field">Search by</label>
+          <select id="espana-field"><option value="title">Title</option><option value="artist">Artist</option></select>
+          <button type="submit">Search</button>
+        </form>
         <p id="results" role="status"></p>
         <ul id="songs"></ul>
         <button id="load-more" hidden>Load more songs</button>

@@ -23,6 +23,8 @@ def read_line(stream):
 
 
 def run_room(fixture, library, state, helper, dart, mobile):
+    cover_bytes = b'\x89PNG\r\n\x1a\nfixture'
+    (helper.parent / 'cover.png').write_bytes(cover_bytes)
     with subprocess.Popen([str(fixture), str(library), str(state), str(helper), str(helper.parent)], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as process:
         try:
@@ -47,7 +49,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
                         connection.request('POST', '/api/v1/' + route, json.dumps(data), headers)
                     response = connection.getresponse()
                     body = response.read()
-                    if data is not None:
+                    if data is not None and response.getheader('Content-Type', '').startswith('application/json'):
                         body = json.loads(body)
                     return response.status, body
                 finally:
@@ -66,7 +68,10 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert call('approve', {'id': 1}, player)[0] == 404
             status, catalog = call('catalog', {}, player)
             assert status == 200 and catalog['total'] == 1
-            assert catalog['songs'] == [{'catalogKey': 'first', 'title': 'First title', 'artist': 'Artist'}]
+            assert catalog['songs'] == [{'catalogKey': 'first', 'title': 'First title', 'artist': 'Artist', 'hasCover': True}]
+            assert call('songCover', {'catalogKey': 'first'})[0] == 401
+            assert call('songCover', {'catalogKey': 'first'}, player) == (200, cover_bytes)
+            assert call('songCover', {'catalogKey': '../cover.png'}, player)[0] == 404
             assert call('catalog', {'query': 'ARTIST'}, player)[1]['total'] == 1
             assert call('catalog', {'query': 'another title'}, player)[1]['total'] == 0
             assert call('request', {'catalogKey': 'missing'}, player)[0] == 404
@@ -119,6 +124,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert status == 200
             owner = paired['token']
             assert owner_call('complete', claim)[0] == 403
+            assert owner_call('songCover', {'catalogKey': 'first'}, owner) == (200, {'cover': 'iVBORw0KGgpmaXh0dXJl'})
             credentials = {'action': 'sign_in', 'username': 'fixture user', 'password': 'fixture-"password"/with symbols'}
             assert call('owner/catalogAccountAction', credentials, player)[0] == 404
             assert owner_call('catalogAccountAction', credentials, player)[0] == 401
@@ -140,7 +146,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             account_action(credentials, 'signed_in')
             song_id = '00000000-0000-0000-0000-000000000001'
             assert owner_call('espanaCatalog', {}, owner) == (200, {
-                'songs': [{'title': 'Fixture catalog song', 'artist': 'Fixture artist', 'id': song_id}],
+                'songs': [{'title': 'Fixture catalog song', 'artist': 'Fixture artist', 'id': song_id, 'cover': 'Y292ZXI='}],
                 'page': 1, 'next': True,
             })
             assert owner_call('espanaCatalog', {}, player)[0] == 401
@@ -174,8 +180,24 @@ def run_room(fixture, library, state, helper, dart, mobile):
                 raise AssertionError(f'Expected download state {expected}, last seen {job}')
 
             account_action(credentials, 'signed_in')
-            account_action({'action': 'install', 'id': song_id}, 'install_queued')
+            assert call('espanaSearch', {'query': 'Fixture'}, player)[0] == 202
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                result = call('espanaResults', {}, player)[1]
+                if result['state'] != 'working':
+                    break
+                time.sleep(.025)
+            assert result['state'] == 'signed_in' and result['songs'][0]['cover'] == 'Y292ZXI='
+            assert call('espanaResults', {}, other)[1]['state'] == 'expired'
+            assert call('requestDownload', {'id': song_id}, player)[0] == 200
+            assert call('requestDownload', {'id': song_id}, player)[0] == 200
+            assert owner_call('downloads', {}, owner)[1]['jobs'] == []
+            pending = owner_call('downloadRequests', {}, owner)[1]['requests']
+            assert len(pending) == 1 and 'download' not in pending[0]
+            account_action({'action': 'install_request', 'id': song_id}, 'install_queued')
+            assert owner_call('downloadRequests', {}, owner)[1]['requests'] == []
             assert download_state('refreshing')['progress'] == 100
+            assert owner_call('downloads', {}, owner)[1]['jobs'][0]['cover'] == 'Y292ZXI='
             assert game('refresh') == 'refreshed'
             assert download_state('done')['name'] == 'Fixture'
 

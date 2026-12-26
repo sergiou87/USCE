@@ -43,7 +43,8 @@ begin
         if SignedIn then
         begin
           WriteLn('catalog:{"songs":[{"title":"Fixture catalog song","artist":"Fixture artist",',
-            '"id":"00000000-0000-0000-0000-000000000001"}],"page":',
+            '"id":"00000000-0000-0000-0000-000000000001","cover":"Y292ZXI=",',
+            '"download":"https://ultrastar-es.org/es/canciones/descargar/torrent/a"}],"page":',
             TJSONObject(Request).Get('page', 1), ',"next":true}');
           WriteLn('signed_in');
         end

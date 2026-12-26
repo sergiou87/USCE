@@ -127,6 +127,11 @@ li {
 .record[data-color="2"] { filter: hue-rotate(155deg); }
 .record[data-color="3"] { filter: hue-rotate(45deg); }
 .record[data-color="4"] { filter: hue-rotate(295deg); }
+.song-cover { flex: none; width: 2.9rem; aspect-ratio: 1; border-radius: .7rem; object-fit: cover; }
+.song-sources, #espana-search { display: flex; align-items: center; gap: .55rem; margin: 0 0 .8rem; flex-wrap: wrap; }
+.song-sources button[aria-pressed=true] { background: var(--accent); color: #2c1421; }
+#espana-search { margin: .7rem 0; }
+#espana-search select { font: inherit; color: inherit; background: var(--surface); padding: .55rem; border-radius: .65rem; }
 .position { color: var(--accent); text-align: center; min-width: 2rem; font-weight: 700; }
 li button, .state { font-size: .88rem; color: var(--accent); font-weight: 650; }
 li button { background: #382631; border-radius: 2rem; min-height: 2.75rem; }
@@ -151,7 +156,7 @@ li button[aria-pressed=true] { background: var(--accent); color: #291528; }
   overflow-wrap: anywhere;
 }
 @media (max-width: 22rem) {
-  .record { display: none; }
+  .record, .song-cover { width: 2.1rem; }
   nav button { font-size: .86rem; }
 }
 @media (min-width: 36rem) {

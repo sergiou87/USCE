@@ -572,7 +572,8 @@ begin
       begin
         Song := TSong(Songs.SongList[I]);
         Catalog.Add(TJSONObject.Create(['catalogKey', string(RemoteCatalogKey(Song)),
-          'title', string(Song.Title), 'artist', string(Song.Artist), 'revision', Song.ChartRevision]));
+           'title', string(Song.Title), 'artist', string(Song.Artist), 'revision', Song.ChartRevision,
+           'coverPath', string(RemoteCoverPath(Song))]));
       end;
       if LocalPlayerRoom.PublishSongs(Catalog) then
       begin

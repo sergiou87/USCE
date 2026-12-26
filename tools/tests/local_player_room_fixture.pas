@@ -22,7 +22,7 @@ begin
     Songs := TJSONArray.Create;
     try
       Songs.Add(TJSONObject.Create(['catalogKey', 'first', 'title', 'First title', 'artist', 'Artist',
-        'revision', StringOfChar('a', 40)]));
+        'revision', StringOfChar('a', 40), 'coverPath', IncludeTrailingPathDelimiter(ParamStr(4)) + 'cover.png']));
       Room.PublishSongs(Songs);
     finally
       Songs.Free;

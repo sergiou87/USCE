@@ -7,6 +7,12 @@ request and vote for songs but cannot start playback. The owner approves and
 orders requests, starts songs, and can use the D-pad inside USCE. Use **F9** to
 revoke the paired owner from the game.
 
+Guests can switch **Songs** from **Installed** to **UltraStar España** when the
+Mac server has an active catalog session. **Request download** sends the song
+to **Guest download requests** in the owner's **Song management** screen. The
+owner can approve or dismiss it. These requests do not start downloads or join
+the playback queue. Only the owner app can manage the catalog account.
+
 From the paired owner app, tap **Invite players** to show the player QR on
 USCE's main menu or Network options screen. Close any open dialog first.
 
@@ -37,6 +43,9 @@ can search by title or artist and page through results. An install sends only a
 catalog result ID to USCE. The Mac retrieves the torrent in its signed-in
 session and queues it in the existing song installer. The phone can still
 import a local `.torrent` file separately.
+Catalog downloads retain their artwork in the job list. Active jobs can be
+cancelled there. **Installed songs** shows available local covers and opens the
+song's details when tapped.
 
 Install from UltraStar España or import a `.torrent` in the owner app. The
 helper is launched on demand and uses the `-songpath` directory if one was

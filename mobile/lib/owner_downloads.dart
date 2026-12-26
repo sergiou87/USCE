@@ -9,6 +9,7 @@ import 'owner_api.dart';
 import 'owner_catalog_account.dart';
 import 'owner_espana_catalog.dart';
 import 'server.dart' show DownloadJob, torrentLimit;
+import 'song_thumbnail.dart';
 
 class OwnerDownloadsPage extends StatefulWidget {
   const OwnerDownloadsPage({super.key, required this.api});
@@ -27,6 +28,7 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
   bool _working = false;
   String? _message;
   List<DownloadJob> _jobs = [];
+  List<EspanaSong> _requests = [];
 
   @override
   void initState() {
@@ -43,10 +45,17 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
     _refreshing = true;
     try {
       final data = await widget.api.downloads();
+      final requests = await widget.api
+          .downloadRequests()
+          .onError<OwnerApiException>(
+            (error, stack) =>
+                error.code == 'not_found' ? <EspanaSong>[] : throw error,
+          );
       if (!mounted) return;
       setState(() {
         _available = data.available;
         _jobs = data.jobs;
+        _requests = requests;
       });
     } on Exception {
       if (mounted) {
@@ -85,6 +94,10 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
             'Another download is already active.',
           OwnerApiException(code: 'download_helper_unavailable') =>
             'The song helper is unavailable.',
+          OwnerApiException(code: 'catalog_login_required') =>
+            'Sign in on the UltraStar computer before approving this request.',
+          OwnerApiException(code: 'verification_required') =>
+            'UltraStar España needs a browser check. Open the account screen to continue.',
           _ => 'Could not complete that download request.',
         },
       );
@@ -186,22 +199,78 @@ class _OwnerDownloadsPageState extends State<OwnerDownloadsPage> {
                   label: const Text('Import .torrent'),
                 ),
                 const SizedBox(height: 16),
+                if (_requests.isNotEmpty) ...[
+                  Text(
+                    'Guest download requests',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  for (final song in _requests)
+                    ListTile(
+                      leading: SongThumbnail(
+                        image: song.cover == null
+                            ? null
+                            : MemoryImage(song.cover!),
+                      ),
+                      title: Text(song.title),
+                      subtitle: Text(song.artist),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Approve download',
+                            onPressed: !canStart
+                                ? null
+                                : () => _run(() async {
+                                    final status = await widget.api
+                                        .runEspanaCatalogAction(
+                                          'install_request',
+                                          {'id': song.id},
+                                        );
+                                    if (status != 'install_queued') {
+                                      throw OwnerApiException(status);
+                                    }
+                                    await _refresh();
+                                  }),
+                            icon: const Icon(Icons.download_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Dismiss download request',
+                            onPressed: _working
+                                ? null
+                                : () => _run(() async {
+                                    await widget.api.dismissDownloadRequest(
+                                      song.id,
+                                    );
+                                    await _refresh();
+                                  }),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                ],
                 if (_jobs.isEmpty)
                   const ListTile(title: Text('No recent downloads.')),
                 for (final job in _jobs)
                   ListTile(
+                    leading: SongThumbnail(
+                      image: job.cover == null ? null : MemoryImage(job.cover!),
+                    ),
                     title: Text(job.name),
                     subtitle: Text(_status(job)),
                     trailing: job.canCancel
-                        ? IconButton(
-                            tooltip: 'Cancel download',
-                            icon: const Icon(Icons.close),
-                            onPressed: _working
-                                ? null
-                                : () => _run(() async {
-                                    await widget.api.cancelDownload(job.id);
-                                    await _refresh();
-                                  }),
+                        ? Tooltip(
+                            message: 'Cancel download',
+                            child: TextButton(
+                              onPressed: _working
+                                  ? null
+                                  : () => _run(() async {
+                                      await widget.api.cancelDownload(job.id);
+                                      await _refresh();
+                                    }),
+                              child: const Text('Cancel'),
+                            ),
                           )
                         : null,
                   ),

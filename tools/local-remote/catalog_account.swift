@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import ImageIO
 import os
 import WebKit
@@ -11,6 +12,7 @@ struct AccountRequest: Decodable {
     var field: String? = nil
     var page: Int? = nil
     var id: String? = nil
+    var download: String? = nil
 }
 
 let catalog = URL(string: "https://ultrastar-es.org/es/canciones")!
@@ -143,8 +145,13 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             }
             view.load(URLRequest(url: url.url!))
         } else if request.action == "install" {
-            guard let id = request.id, let torrent = torrents[id] else { finish("catalog_song_unavailable"); return }
-            Task { await fetchTorrent(torrent) }
+            let torrent = request.download.flatMap(URL.init(string:)) ?? request.id.flatMap { torrents[$0] }
+            guard let torrent, official(torrent) else { finish("catalog_song_unavailable"); return }
+            if torrent.host == view.url?.host {
+                Task { await fetchTorrent(torrent) }
+            } else {
+                view.load(URLRequest(url: URL(string: "/es/canciones", relativeTo: torrent)!.absoluteURL))
+            }
         } else if request.action == "sign_in" || interactive { openLogin() }
         else { view.load(URLRequest(url: catalog)) }
     }
@@ -300,14 +307,15 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             }
             session.finishTasksAndInvalidate()
             guard step == navigation else { return }
-            torrents.removeAll(keepingCapacity: true)
+            if torrents.count > 256 { torrents.removeAll(keepingCapacity: true) }
             let rows = songs.enumerated().map { index, song -> [String: String] in
                 var row = ["title": song["title"] ?? "", "artist": song["artist"] ?? ""]
                 if let cover = covers[index] { row["cover"] = cover }
                 if let link = song["torrent"], let url = URL(string: link), official(url), url.host == view.url?.host {
-                    let id = UUID().uuidString
+                    let id = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
                     torrents[id] = url
                     row["id"] = id
+                    row["download"] = url.absoluteString
                 }
                 return row
             }
@@ -461,7 +469,10 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 if signedIn && onCatalog { await finishSignedIn(onCatalog: true) }
                 else { finish("catalog_login_required") }
             case "install":
-                break
+                let torrent = request.download.flatMap(URL.init(string:)) ?? request.id.flatMap { self.torrents[$0] }
+                if signedIn, onCatalog, let torrent, official(torrent), torrent.host == view.url?.host {
+                    await fetchTorrent(torrent)
+                } else { finish("catalog_login_required") }
             default:
                 if signedIn { await finishSignedIn(onCatalog: onCatalog) }
                 else { finish(onCatalog || loginForm ? "signed_out" : "unexpected_page") }

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'owner_api.dart';
+import 'song_details.dart';
+import 'song_thumbnail.dart';
 
 class OwnerLibraryPage extends StatefulWidget {
   const OwnerLibraryPage({super.key, required this.api});
@@ -23,6 +26,7 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
   int _total = 0;
   bool _loading = true;
   bool _removing = false;
+  final _covers = <String, Future<Uint8List?>>{};
   String? _message;
 
   @override
@@ -58,6 +62,7 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
       }
       if (!mounted || request != _request) return;
       setState(() {
+        if (_snapshot != data.snapshotId) _covers.clear();
         _snapshot = data.snapshotId;
         _total = data.total;
         _songs = restart ? data.songs : [..._songs, ...data.songs];
@@ -71,7 +76,7 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
     }
   }
 
-  Future<void> _remove(OwnerSong song) async {
+  Future<bool> _remove(OwnerSong song) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -91,21 +96,22 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
         ],
       ),
     );
-    if (confirm != true || !mounted) return;
+    if (confirm != true || !mounted) return false;
     setState(() {
       _removing = true;
       _message = null;
     });
     try {
       await widget.api.trash(song);
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(
         () =>
             _message = 'Removal queued. Check Song management for its status.',
       );
       await _load(reset: true);
+      return true;
     } on OwnerApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(
         () => _message = switch (error.code) {
           'song_changed' =>
@@ -123,7 +129,44 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
     } finally {
       if (mounted) setState(() => _removing = false);
     }
+    return false;
   }
+
+  Widget _cover(OwnerSong song, {double size = 48}) {
+    if (!song.hasCover) return SongThumbnail(image: null, size: size);
+    if (!_covers.containsKey(song.catalogKey) && _covers.length >= 64) {
+      _covers.remove(_covers.keys.first);
+    }
+    final future = _covers.putIfAbsent(song.catalogKey, () async {
+      try {
+        return await widget.api.songCover(song.catalogKey);
+      } on Exception {
+        return null;
+      }
+    });
+    return FutureBuilder<Uint8List?>(
+      future: future,
+      builder: (_, snapshot) => SongThumbnail(
+        image: snapshot.data == null ? null : MemoryImage(snapshot.data!),
+        size: size,
+      ),
+    );
+  }
+
+  void _details(OwnerSong song) => Navigator.push<void>(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => SongDetailsPage(
+        title: song.title,
+        artist: song.artist,
+        source: 'Installed songs',
+        cover: _cover(song, size: 240),
+        onDelete: _removing || song.revision.isEmpty
+            ? null
+            : () => _remove(song),
+      ),
+    ),
+  );
 
   @override
   void dispose() {
@@ -185,6 +228,8 @@ class _OwnerLibraryPageState extends State<OwnerLibraryPage> {
               }
               final song = _songs[index];
               return ListTile(
+                onTap: () => _details(song),
+                leading: _cover(song),
                 title: Text(song.title),
                 subtitle: Text(song.artist),
                 trailing: IconButton(

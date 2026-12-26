@@ -27,7 +27,7 @@ type
     FJobs: TLocalSongJobs;
     FCatalogAccount: TLocalCatalogAccount;
     FSongs, FPublicSongs: TRemoteSongSnapshot;
-    FSongTitles, FPlayerTokens: TStringList;
+    FSongTitles, FPlayerTokens, FCoverPaths: TStringList;
     FRequests: TLocalSongRequests;
     FLibraryPath, FAddress, FRequestedAddress, FPage, FScript, FStyles: string;
     FRoomCode, FError: string;
@@ -42,9 +42,11 @@ type
     FFinishedOwnerCommand: TLocalOwnerCommand;
     FFinishedOwnerReason: string;
     FRevokeRequested, FRevoking: Boolean;
+    FNextGuestCatalogSearch: QWord;
     procedure Route(Request, Response: Pointer; Owner: Boolean);
     procedure RouteOwner(const Path, Bearer: string; Args: TJSONObject; Response: Pointer);
     procedure UploadTorrent(Request, Response: Pointer);
+    procedure ReplyCover(Response: Pointer; const FileName: string; Owner: Boolean);
     procedure Reply(Response: Pointer; Status: Integer; const ContentType, Text: string);
     procedure ReplyJSON(Response: Pointer; Status: Integer; Data: TJSONData);
     procedure Fail(Response: Pointer; Status: Integer; const Reason: string);
@@ -82,7 +84,7 @@ type
 
 implementation
 
-uses jsonparser, Sockets, ULocalRemoteDiscovery;
+uses jsonparser, Sockets, base64, ULocalRemoteDiscovery, URemoteMediaStream;
 
 const
   APIRoot = '/api/v1/';
@@ -146,6 +148,8 @@ begin
   FSongs := TRemoteSongSnapshot.Create;
   FPublicSongs := TRemoteSongSnapshot.Create;
   FSongTitles := TStringList.Create;
+  FCoverPaths := TStringList.Create;
+  FCoverPaths.CaseSensitive := True;
   FSongTitles.CaseSensitive := True;
   FSongTitles.Sorted := True;
   FPlayerTokens := TStringList.Create;
@@ -170,6 +174,7 @@ begin
   FRequests.Free;
   FPlayerTokens.Free;
   FSongTitles.Free;
+  FCoverPaths.Free;
   FSongs.Free;
   FPublicSongs.Free;
   FOwner.Free;
@@ -480,26 +485,42 @@ end;
 function TLocalPlayerRoom.PublishSongs(Songs: TJSONArray): Boolean;
 var
   Song: TJSONObject;
-  PublicSongs: TJSONArray;
+  PublicSongs, OwnerSongs: TJSONArray;
   OwnerSnapshot, GuestSnapshot: TRemoteSongSnapshot;
-  Titles: TStringList;
+  Titles, Covers: TStringList;
+  Metadata, OwnerMetadata: TJSONObject;
+  Key, CoverPath: string;
   I: Integer;
 begin
   Result := False;
   PublicSongs := TJSONArray.Create;
+  OwnerSongs := TJSONArray.Create;
   OwnerSnapshot := TRemoteSongSnapshot.Create;
   GuestSnapshot := TRemoteSongSnapshot.Create;
   Titles := TStringList.Create;
+  Covers := TStringList.Create;
   try
     Titles.CaseSensitive := True;
+    Covers.CaseSensitive := True;
     for I := 0 to Songs.Count - 1 do
     begin
       Song := Songs.Objects[I];
-      PublicSongs.Add(TJSONObject.Create(['catalogKey', Song.Get('catalogKey', ''),
-        'title', Song.Get('title', ''), 'artist', Song.Get('artist', '')]));
-      Titles.Add(Song.Get('catalogKey', '') + '=' + Song.Get('title', ''));
+      Key := Song.Get('catalogKey', '');
+      CoverPath := Song.Get('coverPath', '');
+      Metadata := TJSONObject.Create(['catalogKey', Key, 'title', Song.Get('title', ''),
+        'artist', Song.Get('artist', '')]);
+      if CoverPath <> '' then
+      begin
+        Covers.Add(Key + '=' + CoverPath);
+        Metadata.Add('hasCover', True);
+      end;
+      PublicSongs.Add(Metadata);
+      OwnerMetadata := TJSONObject(Metadata.Clone);
+      OwnerMetadata.Add('revision', Song.Get('revision', ''));
+      OwnerSongs.Add(OwnerMetadata);
+      Titles.Add(Key + '=' + Song.Get('title', ''));
     end;
-    OwnerSnapshot.Replace(Songs);
+    OwnerSnapshot.Replace(OwnerSongs);
     GuestSnapshot.Replace(PublicSongs);
     if TryEnterCriticalSection(FLock) = 0 then Exit;
     try
@@ -512,15 +533,20 @@ begin
       FSongTitles.Free;
       FSongTitles := Titles;
       Titles := nil;
+      FCoverPaths.Free;
+      FCoverPaths := Covers;
+      Covers := nil;
       Result := True;
     finally
       LeaveCriticalSection(FLock);
     end;
   finally
     Titles.Free;
+    Covers.Free;
     OwnerSnapshot.Free;
     GuestSnapshot.Free;
     PublicSongs.Free;
+    OwnerSongs.Free;
   end;
 end;
 
@@ -566,6 +592,40 @@ end;
 procedure TLocalPlayerRoom.Fail(Response: Pointer; Status: Integer; const Reason: string);
 begin
   ReplyJSON(Response, Status, TJSONObject.Create(['error', Reason]));
+end;
+
+procedure TLocalPlayerRoom.ReplyCover(Response: Pointer; const FileName: string; Owner: Boolean);
+var
+  Stream: TRemoteMediaStream;
+  Bytes: RawByteString;
+  Mime: string;
+begin
+  if FileName <> '' then
+    try
+      Stream := TRemoteMediaStream.Create(FileName);
+      try
+        if (Stream.Total >= 8) and (Stream.Total <= 512 * 1024) then
+        begin
+          Bytes := '';
+          while Stream.Remaining > 0 do Bytes := Bytes + Stream.ReadChunk;
+          Mime := '';
+          if Copy(Bytes, 1, 8) = #137'PNG'#13#10#26#10 then Mime := 'image/png'
+          else if Copy(Bytes, 1, 3) = #255#216#255 then Mime := 'image/jpeg'
+          else if (Copy(Bytes, 1, 4) = 'RIFF') and (Copy(Bytes, 9, 4) = 'WEBP') then Mime := 'image/webp';
+          if Mime <> '' then
+          begin
+            if Owner then ReplyJSON(Response, 200, TJSONObject.Create(['cover', EncodeStringBase64(Bytes)]))
+            else Reply(Response, 200, Mime, Bytes);
+            Exit;
+          end;
+        end;
+      finally
+        Stream.Free;
+      end;
+    except
+      // Covers may disappear while the library refreshes.
+    end;
+  Fail(Response, 404, 'cover_unavailable');
 end;
 
 function TLocalPlayerRoom.RoomSnapshot(const Player: string): TJSONObject;
@@ -644,6 +704,19 @@ begin
     else ReplyJSON(Response, 200, FCatalogAccount.Catalog);
     Exit;
   end;
+  if Path = APIRoot + 'owner/downloadRequests' then
+  begin
+    if FCatalogAccount = nil then ReplyJSON(Response, 200, TJSONObject.Create(['requests', TJSONArray.Create]))
+    else ReplyJSON(Response, 200, TJSONObject.Create(['requests', FCatalogAccount.DownloadRequests]));
+    Exit;
+  end;
+  if Path = APIRoot + 'owner/dismissDownloadRequest' then
+  begin
+    if Assigned(FCatalogAccount) and FCatalogAccount.DismissDownload(Args.Get('id', '')) then
+      ReplyJSON(Response, 200, TJSONObject.Create(['state', 'dismissed']))
+    else Fail(Response, 409, 'catalog_song_unavailable');
+    Exit;
+  end;
   if Path = APIRoot + 'owner/catalogAccountAction' then
   begin
     if FCatalogAccount = nil then
@@ -693,20 +766,13 @@ begin
         AccountRequest.Add('field', Field);
         AccountRequest.Add('page', Page);
       end
-      else if Action = 'install' then
+      else if (Action = 'install') or (Action = 'install_request') then
       begin
-        if (FJobs = nil) or not FJobs.Available then
-        begin
-          Fail(Response, 503, 'download_helper_unavailable');
-          Exit;
-        end;
         CatalogId := Args.Get('id', '');
-        if (Length(CatalogId) <> 36) or (Pos(#0, CatalogId) > 0) then
-        begin
-          Fail(Response, 400, 'catalog_song_unavailable');
-          Exit;
-        end;
-        AccountRequest.Add('id', CatalogId);
+        Reason := FCatalogAccount.Install(CatalogId, Action = 'install_request');
+        if Reason = '' then ReplyJSON(Response, 202, TJSONObject.Create(['state', 'working']))
+        else Fail(Response, 409, Reason);
+        Exit;
       end
       else if (Action <> 'status') and (Action <> 'sign_out') and (Action <> 'verify') then
       begin
@@ -911,13 +977,15 @@ end;
 
 procedure TLocalPlayerRoom.Route(Request, Response: Pointer; Owner: Boolean);
 var
-  Path, Method, Origin, Token, CatalogKey, Text: string;
+  Path, Method, Origin, Token, CatalogKey, Text, CoverPath, Query, Field: string;
   Bytes: PAnsiChar;
   Length: Cardinal;
   Data, Value: TJSONData;
   Args: TJSONObject;
   Id: Cardinal;
   Outcome: TLocalSongRequestResult;
+  Page: Integer;
+  Search: TJSONObject;
 begin
   Path := FHTTP.Path(Request);
   Method := FHTTP.Method(Request);
@@ -975,6 +1043,20 @@ begin
     try
       if Owner then
       begin
+        if (Path = APIRoot + 'owner/songCover') and not FRevoking and
+          FOwner.Authorized(Copy(FHTTP.Header(Request, 'Authorization'), 8, MaxInt)) and
+          (Copy(FHTTP.Header(Request, 'Authorization'), 1, 7) = 'Bearer ') then
+        begin
+          CoverPath := FCoverPaths.Values[Args.Get('catalogKey', '')];
+          // Cover reads run on an HTTP worker without holding the room lock.
+          LeaveCriticalSection(FLock);
+          try
+            ReplyCover(Response, CoverPath, True);
+          finally
+            EnterCriticalSection(FLock);
+          end;
+          Exit;
+        end;
         RouteOwner(Path, FHTTP.Header(Request, 'Authorization'), Args, Response);
         Exit;
       end;
@@ -1005,6 +1087,51 @@ begin
 
       if Path = APIRoot + 'catalog' then
         ReplyJSON(Response, 200, FPublicSongs.Query(Args, Trim(Args.Get('query', ''))))
+      else if Path = APIRoot + 'songCover' then
+      begin
+        CoverPath := FCoverPaths.Values[Args.Get('catalogKey', '')];
+        LeaveCriticalSection(FLock);
+        try
+          ReplyCover(Response, CoverPath, False);
+        finally
+          EnterCriticalSection(FLock);
+        end;
+      end
+      else if Path = APIRoot + 'espanaSearch' then
+      begin
+        Query := Trim(Args.Get('query', ''));
+        Field := Args.Get('field', 'title');
+        Page := Args.Get('page', 1);
+        if FCatalogAccount = nil then Fail(Response, 503, 'catalog_account_unavailable')
+        else if (System.Length(Query) > 384) or ((Field <> 'title') and (Field <> 'artist')) or
+          (Page < 1) or (Page > 10000) then Fail(Response, 400, 'invalid_catalog_search')
+        else if GetTickCount64 < FNextGuestCatalogSearch then Fail(Response, 429, 'catalog_account_busy')
+        else
+        begin
+          Search := TJSONObject.Create(['action', 'search', 'query', Query, 'field', Field, 'page', Page]);
+          try
+            if FCatalogAccount.Enqueue(Search.AsJSON, Token) then
+            begin
+              FNextGuestCatalogSearch := GetTickCount64 + 1000;
+              ReplyJSON(Response, 202, TJSONObject.Create(['state', 'working']));
+            end
+            else Fail(Response, 409, 'catalog_account_busy');
+          finally
+            Search.Free;
+          end;
+        end;
+      end
+      else if Path = APIRoot + 'espanaResults' then
+      begin
+        if FCatalogAccount = nil then Fail(Response, 503, 'catalog_account_unavailable')
+        else ReplyJSON(Response, 200, FCatalogAccount.Catalog(Token));
+      end
+      else if Path = APIRoot + 'requestDownload' then
+      begin
+        if Assigned(FCatalogAccount) and FCatalogAccount.RequestDownload(Token, Args.Get('id', '')) then
+          ReplyJSON(Response, 200, TJSONObject.Create(['state', 'requested']))
+        else Fail(Response, 409, 'catalog_song_unavailable');
+      end
       else if Path = APIRoot + 'room' then
         ReplyJSON(Response, 200, RoomSnapshot(Token))
       else if Path = APIRoot + 'request' then

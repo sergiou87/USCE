@@ -5,6 +5,7 @@ unit URemoteSongLibrary;
 interface
 uses UPath, USong;
 function RemoteCatalogKey(const Item: TSong): UTF8String;
+function RemoteCoverPath(const Item: TSong): UTF8String;
 function RemoteSongToJson(const SongIndex: integer): string;
 function RemoteSongLibraryJson: string;
 function RemotePlaylistFieldsJson: string;

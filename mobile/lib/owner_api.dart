@@ -51,6 +51,16 @@ typedef EspanaSong = ({
   Uint8List? cover,
 });
 
+EspanaSong _espanaSong(Map<String, dynamic> song) => (
+  id: song['id'] as String? ?? '',
+  title: song['title'] as String,
+  artist: song['artist'] as String,
+  cover: switch (song['cover']) {
+    final String data => base64Decode(data),
+    _ => null,
+  },
+);
+
 class OwnerApi {
   OwnerApi(this.address, this.fingerprint, {this.token})
     : _client = HttpClient(context: SecurityContext(withTrustedRoots: false)) {
@@ -177,6 +187,19 @@ class OwnerApi {
   Future<String> catalogAccount() async =>
       (await _post('catalogAccount'))['state'] as String;
 
+  Future<Uint8List> songCover(String key) async => base64Decode(
+    (await _post('songCover', {'catalogKey': key}))['cover'] as String,
+  );
+
+  Future<List<EspanaSong>> downloadRequests() async => [
+    for (final song
+        in (await _post('downloadRequests'))['requests'] as List<dynamic>)
+      _espanaSong(song as Map<String, dynamic>),
+  ];
+
+  Future<void> dismissDownloadRequest(String id) async =>
+      _post('dismissDownloadRequest', {'id': id});
+
   Future<({int page, bool next, List<EspanaSong> songs})>
   espanaCatalog() async {
     final result = await _post('espanaCatalog');
@@ -185,15 +208,7 @@ class OwnerApi {
       next: result['next'] as bool? ?? false,
       songs: [
         for (final song in result['songs'] as List<dynamic>)
-          (
-            id: song['id'] as String? ?? '',
-            title: song['title'] as String,
-            artist: song['artist'] as String,
-            cover: switch (song['cover']) {
-              final String data => base64Decode(data),
-              _ => null,
-            },
-          ),
+          _espanaSong(song as Map<String, dynamic>),
       ],
     );
   }
@@ -267,17 +282,25 @@ class OwnerRequest {
 }
 
 class OwnerSong {
-  const OwnerSong(this.catalogKey, this.title, this.artist, this.revision);
+  const OwnerSong(
+    this.catalogKey,
+    this.title,
+    this.artist,
+    this.revision, [
+    this.hasCover = false,
+  ]);
 
   factory OwnerSong.fromJson(Map<String, dynamic> json) => OwnerSong(
     json['catalogKey'] as String,
     json['title'] as String,
     json['artist'] as String,
     json['revision'] as String? ?? '',
+    json['hasCover'] as bool? ?? false,
   );
 
   final String catalogKey;
   final String title;
   final String artist;
   final String revision;
+  final bool hasCover;
 }

@@ -13,7 +13,7 @@ type
     FLock: TRTLCriticalSection;
     FWake: PRTLEvent;
     FHelper, FDestination, FState, FName, FMessage, FId, FKind: string;
-    FChart, FRevision: string;
+    FChart, FRevision, FCover: string;
     FRoots: TStringArray;
     FTorrent: RawByteString;
     FProgress: Integer;
@@ -30,7 +30,8 @@ type
     constructor Create(const Helper, Destination: string; const Roots: TStringArray = nil);
     destructor Destroy; override;
     procedure RequestStop;
-    function Enqueue(const Torrent: RawByteString; out Error: string): Boolean;
+    function Enqueue(const Torrent: RawByteString; out Error: string; const Name: string = 'Song torrent';
+      const Cover: string = ''): Boolean;
     function EnqueueTrash(const Chart, Revision: string; out Error: string): Boolean;
     procedure StartTrash;
     function Cancel(const Id: string): Boolean;
@@ -104,6 +105,7 @@ begin
   FId := Copy(GUIDToString(Id), 2, 36);
   FState := 'queued';
   FName := Name;
+  FCover := '';
   FMessage := '';
   FProgress := 0;
   FCancel := False;
@@ -113,7 +115,7 @@ begin
   Result := True;
 end;
 
-function TLocalSongJobs.Enqueue(const Torrent: RawByteString; out Error: string): Boolean;
+function TLocalSongJobs.Enqueue(const Torrent: RawByteString; out Error: string; const Name, Cover: string): Boolean;
 begin
   Result := False;
   if not Available then
@@ -123,7 +125,8 @@ begin
   end;
   EnterCriticalSection(FLock);
   try
-    if not ReserveJob('Song torrent', Error) then Exit;
+    if not ReserveJob(Name, Error) then Exit;
+    FCover := Cover;
     FTorrent := Torrent;
     FChart := '';
     FKind := 'download';
@@ -198,7 +201,7 @@ begin
   try
     if FId <> '' then
       Result.Add(TJSONObject.Create(['id', FId, 'state', FState, 'name', FName,
-        'message', FMessage, 'progress', FProgress, 'kind', FKind]));
+        'message', FMessage, 'progress', FProgress, 'kind', FKind, 'cover', FCover]));
   finally
     LeaveCriticalSection(FLock);
   end;
