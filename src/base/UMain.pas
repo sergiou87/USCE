@@ -161,6 +161,7 @@ var
   LocalRoomStopping: Boolean;
   LocalRoomBoxDismissed, LocalRoomDisabledForRun: Boolean;
   LocalRoomPlayingTitle, LocalRoomPlayingArtist: UTF8String;
+  LocalRoomScreen: string;
   LocalRoomRefreshRequested: Boolean;
   LocalRoomRefreshAfter: QWord;
   LocalTrashPreviewStopped: Boolean;
@@ -376,6 +377,9 @@ begin
     Styles := ReadAsset('room.css');
     LocalRoomReportedError := '';
     LocalRoomReportedPort := 0;
+    LocalRoomScreen := '';
+    LocalRoomPlayingTitle := '';
+    LocalRoomPlayingArtist := '';
     LocalRoomLibraryRevision := High(QWord);
     LocalRoomRefreshRequested := False;
     LocalRoomRefreshAfter := 0;
@@ -505,7 +509,7 @@ var
   I: Integer;
   Song: TSong;
   Port: Word;
-  RoomCode, Error: string;
+  RoomCode, Error, ScreenNameValue: string;
   PlayingTitle, PlayingArtist: UTF8String;
 begin
   if not Assigned(LocalPlayerRoom) then Exit;
@@ -584,14 +588,25 @@ begin
   end;
   PlayingTitle := '';
   PlayingArtist := '';
-  if (Display.CurrentScreen = @ScreenSing) and Assigned(CurrentSong) then
+  if Assigned(Display.NextScreen) or not Display.CurrentScreen^.ShowFinish then
+    ScreenNameValue := 'transition'
+  else if Display.CurrentScreen = @ScreenMain then ScreenNameValue := 'main_menu'
+  else if Display.CurrentScreen = @ScreenName then ScreenNameValue := 'player_setup'
+  else if Display.CurrentScreen = @ScreenScore then ScreenNameValue := 'results'
+  else if Display.CurrentScreen = @ScreenHighScores then ScreenNameValue := 'high_scores'
+  else if Display.CurrentScreen = @ScreenSong then ScreenNameValue := 'song_select'
+  else if Display.CurrentScreen = @ScreenSing then ScreenNameValue := 'singing'
+  else ScreenNameValue := 'other';
+  if (ScreenNameValue = 'singing') and Assigned(CurrentSong) then
   begin
     PlayingTitle := CurrentSong.Title;
     PlayingArtist := CurrentSong.Artist;
   end;
-  if ((PlayingTitle <> LocalRoomPlayingTitle) or (PlayingArtist <> LocalRoomPlayingArtist)) and
-    LocalPlayerRoom.PublishPlaying(PlayingTitle, PlayingArtist) then
+  if ((ScreenNameValue <> LocalRoomScreen) or (PlayingTitle <> LocalRoomPlayingTitle) or
+    (PlayingArtist <> LocalRoomPlayingArtist)) and
+    LocalPlayerRoom.PublishGameState(ScreenNameValue, PlayingTitle, PlayingArtist) then
   begin
+    LocalRoomScreen := ScreenNameValue;
     LocalRoomPlayingTitle := PlayingTitle;
     LocalRoomPlayingArtist := PlayingArtist;
   end;

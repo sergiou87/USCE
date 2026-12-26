@@ -2,53 +2,198 @@
 """Smoke-test a built game with its staged native transport and player assets."""
 
 import argparse
+from collections import deque
+import json
 import os
 from pathlib import Path
 import queue
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import time
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 import wave
-import json
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def wait_for(description, check, timeout=15):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = check()
+        if result:
+            return result
+        time.sleep(.04)
+    raise AssertionError(f'Timed out waiting for {description}')
+
+
+def configure_local_keys(executable, runtime, environment):
+    flags = shlex.split(subprocess.check_output(['pkg-config', '--cflags', '--libs', 'sdl2'], text=True))
+    mac = sys.platform == 'darwin'
+    if mac and subprocess.run(['pkg-config', '--exists', 'portaudio-2.0']).returncode == 0:
+        flags += ['-DUSCE_SMOKE_PORTAUDIO', *shlex.split(subprocess.check_output(
+            ['pkg-config', '--cflags', '--libs', 'portaudio-2.0'], text=True))]
+    if mac and executable.parent.name == 'MacOS':
+        # The packaged executable uses @executable_path dependencies. Link
+        # against their exact install names so dyld interposes those copies.
+        bundled = [executable.parent / name for name in ('libSDL2-2.0.0.dylib', 'libportaudio.2.dylib')]
+        for flag, dependency in zip(('-lSDL2', '-lportaudio'), bundled):
+            if flag in flags and dependency.is_file():
+                flags[flags.index(flag)] = str(dependency)
+    library = runtime / ('test-input.dylib' if mac else 'test-input.so')
+    subprocess.run([os.environ.get('CC', 'cc'), *(['-dynamiclib'] if mac else ['-shared', '-fPIC']),
+                    str(ROOT / 'tools/tests/local_remote_sdl_input.c'), *flags,
+                    *([] if mac else ['-ldl']), '-o', str(library)], check=True)
+    commands = runtime / 'local-key.txt'
+    invitation = runtime / 'owner-invitation.txt'
+    receipt = runtime / 'local-key-receipt.txt'
+    environment['USCE_SMOKE_INPUT'] = str(commands)
+    environment['USCE_SMOKE_INPUT_ACK'] = str(receipt)
+    environment['USCE_SMOKE_INVITATION'] = str(invitation)
+    environment['DYLD_INSERT_LIBRARIES' if mac else 'LD_PRELOAD'] = str(library)
+    sequence = 0
+
+    def press(key):
+        nonlocal sequence
+        sequence += 1
+        pending = commands.with_suffix('.pending')
+        pending.write_text(f'{sequence} {key}\n', encoding='ascii')
+        pending.replace(commands)
+        wait_for(f'USCE to read local {key}', lambda: receipt.is_file() and
+                 receipt.read_text(encoding='ascii').strip() == str(sequence))
+
+    return press, invitation
+
+
+def run_owner(dart, invitation, press, call_room):
+    lines = queue.Queue()
+    last_room = None
+    with subprocess.Popen([dart, 'run', 'tool/check_owner_flow.dart', '--game', invitation],
+                          cwd=ROOT / 'mobile', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True) as phone:
+        def collect():
+            for line in phone.stdout:
+                lines.put(line.strip())
+            lines.put(None)
+
+        def expect(message):
+            line = lines.get(timeout=20)
+            if line == 'Unhandled exception:':
+                detail = lines.get(timeout=3)
+                raise AssertionError(f'Dart failed before {message!r}: {detail}')
+            assert line == message, f'Expected {message!r} from Dart; got {line!r}'
+
+        def send(message):
+            phone.stdin.write(message + '\n')
+            phone.stdin.flush()
+
+        def screen(*names):
+            def matches():
+                nonlocal last_room
+                last_room = call_room()
+                return last_room if last_room['screen'] in names else None
+
+            room = wait_for(f'game screen {names}', matches)
+            print(f"Observed screen: {room['screen']}")
+            return room
+
+        threading.Thread(target=collect, daemon=True).start()
+        try:
+            expect('ready to confirm')
+            # The real pairing popup defaults to No. Pass through SDL's local
+            # directional/confirm inputs; neither HTTPS route can approve it.
+            time.sleep(.35)
+            press('Left')
+            press('Return')
+            send('confirmed')
+            expect('ready to start')
+            expect('waiting for player setup')
+            screen('player_setup')
+            send('continue')
+            expect('waiting for song completion')
+            playing = screen('singing')
+            assert playing['playing'] == {'title': 'Local room fixture', 'artist': 'USCE'}, playing
+            after = screen('results', 'song_select')
+            if after['screen'] == 'results':
+                send('results')
+                expect('results continued')
+                after = screen('high_scores', 'song_select')
+                send('high scores' if after['screen'] == 'high_scores' else 'song selection')
+            else:
+                send('song selection')
+            screen('song_select')
+            expect('Dart owner client: pinned TLS, pairing, approval and start passed')
+            assert phone.wait(timeout=5) == 0
+            print('Built USCE completed browser request → Flutter owner control → singing → song selection')
+        except Exception:
+            if last_room is not None:
+                print(f'Last room state: {last_room}', file=sys.stderr)
+            raise
+        finally:
+            if phone.poll() is None:
+                phone.kill()
+
+
+def stage_game(game, library, runtime):
+    if game.parent.name == 'MacOS' and game.parent.parent.name == 'Contents':
+        bundle = game.parents[2]
+        copy = runtime / bundle.name
+        shutil.copytree(bundle, copy, symlinks=True)
+        if library:
+            shutil.copy2(library, copy / 'Contents/MacOS' / library.name)
+        return copy / 'Contents/MacOS' / game.name
+    if not library:
+        raise ValueError('--library is required for an unpackaged game')
+    shutil.copy2(game, runtime / game.name)
+    shutil.copy2(library, runtime / library.name)
+    for name in ('avatars', 'covers', 'fonts', 'help', 'languages', 'resources', 'sounds', 'themes', 'webs'):
+        asset = game.parent / name
+        if asset.is_dir():
+            (runtime / name).symlink_to(asset, target_is_directory=True)
+    return runtime / game.name
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game', type=Path, default=Path('game/usce'))
-    parser.add_argument('--library', type=Path, required=True)
+    parser.add_argument('--library', type=Path, help='Native library to stage with an unpackaged game')
+    parser.add_argument('--dart', help='Also complete the owner pairing and singing flow using this Dart SDK')
     args = parser.parse_args()
     game = args.game.resolve()
     with tempfile.TemporaryDirectory(prefix='usce-local-game-') as temp:
         root = Path(temp)
         runtime = root / 'game'
         runtime.mkdir()
-        shutil.copy2(game, runtime / game.name)
-        shutil.copy2(args.library, runtime / args.library.name)
-        for name in ('avatars', 'covers', 'fonts', 'help', 'languages', 'resources', 'sounds', 'themes', 'webs'):
-            asset = game.parent / name
-            if asset.is_dir():
-                (runtime / name).symlink_to(asset, target_is_directory=True)
+        executable = stage_game(game, args.library, runtime)
         songs = root / 'songs'
         songs.mkdir()
         (songs / 'fixture.txt').write_text('#TITLE:Local room fixture\n#ARTIST:USCE\n#MP3:fixture.wav\n'
-                                           '#BPM:120\n#GAP:0\n: 0 4 12 Test\nE\n', encoding='utf-8')
+                                           '#BPM:120\n#GAP:0\n: 0 8 12 Test\n- 8\n: 12 12 12 end\nE\n', encoding='utf-8')
         with wave.open(str(songs / 'fixture.wav'), 'wb') as audio:
             audio.setparams((1, 2, 44100, 0, 'NONE', 'not compressed'))
-            audio.writeframes(b'\0\0' * 44100)
+            audio.writeframes(b'\0\0' * (4 * 44100))
         environment = {**os.environ, 'HOME': str(root), 'XDG_CONFIG_HOME': str(root / 'config'),
                        'XDG_DATA_HOME': str(root / 'data'), 'SDL_AUDIODRIVER': 'dummy'}
+        # Do not depend on physical capture devices or saved player assignments.
+        (root / 'config.ini').write_text('[Game]\nLocalPlayers=-1\n', encoding='utf-8')
         lines = queue.Queue()
-        command = [str(runtime / game.name), '-windowed', '--local-remote', '127.0.0.1',
+        tail = deque(maxlen=20)
+        if args.dart:
+            press, captured_invitation = configure_local_keys(executable, runtime, environment)
+        command = [str(executable), '-windowed', '--local-remote', '127.0.0.1',
                    '-songpath', str(songs), '-configfile', str(root / 'config.ini'),
                    '-scorefile', str(root / 'scores.db'), '--ignore-duplicate-song-warnings']
         with subprocess.Popen(command, cwd=runtime, env=environment, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT) as process:
             def collect():
                 for line in process.stdout:
+                    tail.append(line.rstrip())
                     if line.startswith('Local player room: '):
                         lines.put(line.removeprefix('Local player room: ').strip())
                 lines.put(None)
@@ -78,7 +223,30 @@ def main():
                 song = catalog['songs'][0]
                 request = call('request', {'catalogKey': song['catalogKey']}, token)
                 assert call('room', {}, token)['requests'][0]['id'] == request['id']
+                try:
+                    call('owner/control', {'command': 'menu.select'}, token)
+                except HTTPError as error:
+                    assert error.code == 404
+                else:
+                    raise AssertionError('Guest API accepted an owner navigation command')
                 print('Built USCE served the player UI and accepted a request for a scanned song')
+                if args.dart:
+                    call_room = lambda: call('room', {}, token)
+                    wait_for('main menu', lambda: call_room()['screen'] == 'main_menu')
+                    press('F8')
+
+                    def clipboard_invitation():
+                        if not captured_invitation.is_file():
+                            return None
+                        value = captured_invitation.read_text(encoding='ascii').strip()
+                        return value if re.fullmatch(r'https://127\.0\.0\.1:8766/#pin=[0-9a-f]{64}&code=[0-9A-F]{16}', value) else None
+
+                    invitation = wait_for('owner invitation', clipboard_invitation)
+                    run_owner(args.dart, invitation, press, call_room)
+            except Exception:
+                print('\n'.join(line for line in tail if not line.startswith('Local player room: ')),
+                      file=sys.stderr)
+                raise
             finally:
                 process.terminate()
                 try:

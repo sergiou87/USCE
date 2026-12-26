@@ -126,8 +126,11 @@ the commits:
   the browser request/voting room, Flutter owner controls and music volume,
   discoverable owner reconnect, torrent jobs, recoverable trash, desktop helper
   packaging hooks, and the fullscreen `--karaoke-box` profile.
-- Verified: the built Apple Silicon game serves the browser UI and accepts
-  requests for a scanned song. The separate loopback fixtures exercise the
+- Verified: the Apple Silicon standalone macOS bundle serves the browser UI,
+  accepts a request for a scanned song, and completes the lyrics-only playback
+  flow using the real Flutter API adapter. The smoke test observes player setup,
+  singing, and return to song selection. Local pairing is confirmed through
+  the game's SDL input path. The separate loopback fixtures exercise the
   actual Dart API adapter, certificate pinning, owner confirmation, playback
   command delivery, cancel, trash, and catalog refresh. Native transport and
   Pascal API tests also run in an ARM64 Ubuntu container. A generated torrent

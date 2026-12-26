@@ -30,6 +30,7 @@ type
     FLibraryPath, FAddress, FRequestedAddress, FPage, FScript, FStyles: string;
     FRoomCode, FError: string;
     FPlayingTitle, FPlayingArtist: UTF8String;
+    FScreen: string;
     FVolume: Integer;
     FRequestedPort, FPort, FOwnerPort: Word;
     FOwnerCommand: TLocalOwnerCommand;
@@ -56,7 +57,7 @@ type
     destructor Destroy; override;
     procedure RequestStop;
     function PublishSongs(Songs: TJSONArray): Boolean;
-    function PublishPlaying(const Title, Artist: UTF8String): Boolean;
+    function PublishGameState(const Screen: string; const Title, Artist: UTF8String): Boolean;
     procedure PublishVolume(Volume: Integer);
     function Status(out Port: Word; out RoomCode, Error: string): Boolean;
     function PlayerLink: string;
@@ -516,13 +517,14 @@ begin
   end;
 end;
 
-function TLocalPlayerRoom.PublishPlaying(const Title, Artist: UTF8String): Boolean;
+function TLocalPlayerRoom.PublishGameState(const Screen: string; const Title, Artist: UTF8String): Boolean;
 begin
   Result := False;
   if TryEnterCriticalSection(FLock) = 0 then Exit;
   try
     FPlayingTitle := Title;
     FPlayingArtist := Artist;
+    FScreen := Screen;
     Result := True;
   finally
     LeaveCriticalSection(FLock);
@@ -566,7 +568,7 @@ var
   Index: Integer;
   Title: string;
 begin
-  Result := TJSONObject.Create;
+  Result := TJSONObject.Create(['screen', FScreen]);
   if FPlayingTitle <> '' then
     Result.Add('playing', TJSONObject.Create(['title', string(FPlayingTitle), 'artist', string(FPlayingArtist)]));
   Requests := TJSONArray.Create;
