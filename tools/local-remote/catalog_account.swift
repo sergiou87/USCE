@@ -21,6 +21,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private let view: WKWebView
     private var deadline: Timer?
     private var attempted = false
+    private var checkingLoginResult = false
     private var challenge = false
     private var navigation = 0
     private var window: NSWindow?
@@ -59,6 +60,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private func start(_ request: AccountRequest) {
         self.request = request
         attempted = false
+        checkingLoginResult = false
         challenge = false
         confirmingVerification = false
         let interactive = request.action == "verify"
@@ -181,12 +183,14 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             switch request.action {
             case "sign_in":
                 if signedIn { finish("signed_in"); return }
-                if loginForm {
-                    if attempted { finish("login_failed"); return }
-                    await submitLogin()
-                } else if attempted && !onCatalog {
+                if attempted {
+                    if checkingLoginResult || onCatalog { finish("login_failed"); return }
+                    // phpBB may return a forum page before the catalog reflects the session.
+                    checkingLoginResult = true
                     view.load(URLRequest(url: catalog))
-                } else { finish(attempted ? "login_failed" : "unexpected_page") }
+                } else if loginForm {
+                    await submitLogin()
+                } else { finish("unexpected_page") }
             case "sign_out":
                 if let logout, signedIn {
                     if attempted { finish("logout_failed"); return }

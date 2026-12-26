@@ -94,13 +94,14 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
     'verification_required' =>
       'UltraStar España needs a browser check. Continue on the Mac to complete it.',
     'login_failed' =>
-      'UltraStar España did not sign you in. Check your credentials and try again.',
+      'USCE could not confirm the sign-in. Try again or sign in directly on the Mac.',
     'logout_failed' =>
       'UltraStar España did not sign you out. Please try again.',
     'invalid_credentials' =>
       'Enter a username and password of a supported length.',
     'busy' => 'Another sign-in operation is running. Check again in a moment.',
-    _ => 'Could not check the UltraStar España account. Try again.',
+    _ =>
+      'Could not check the UltraStar España account. Try again or sign in on the Mac.',
   };
 
   @override
@@ -185,6 +186,15 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
             TextButton(
               onPressed: _working ? null : () => _run('status'),
               child: const Text('Check account status'),
+            ),
+          if (!_signedIn &&
+              _state != 'unknown' &&
+              _state != 'verification_required' &&
+              _state != 'unavailable')
+            OutlinedButton.icon(
+              onPressed: _working ? null : () => _run('verify'),
+              icon: const Icon(Icons.desktop_mac),
+              label: const Text('Sign in on Mac'),
             ),
         ],
       ),
