@@ -160,8 +160,13 @@ the commits:
   of the Safari request, and that the guest API marked the same request as
   approved. The redesigned remote displayed `Right · Accepted` on the main
   menu and `Pause · Unavailable on this screen`. This does not test physical
-  haptics. The earlier score database contains a scored fixture run whose
-  attribution is unconfirmed. Physical Safari acceptance remains open. Run
+  haptics. A subsequent isolated run used a fresh database with zero scores.
+  Simulator Safari requested `USCE Capture Acceptance`; the Flutter owner
+  app approved it, started it, and confirmed player setup. SDL's disk
+  capture device fed a generated 440 Hz tone at 44.1 kHz. After playback
+  finished, the database contained one matching score: `Player1`, `10000`.
+  This verifies the capture-to-score path with deterministic input, not a
+  physical microphone. Physical Safari acceptance remains open. Run
   automated UI checks in an isolated graphical session without activating
   windows on the user's Mac desktop.
 - As requested for the desktop-first scope, first-boot Wi-Fi provisioning is
