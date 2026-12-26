@@ -672,7 +672,7 @@ begin
         AccountRequest.Add('username', Username);
         AccountRequest.Add('password', Password);
       end
-      else if (Action <> 'status') and (Action <> 'sign_out') then
+      else if (Action <> 'status') and (Action <> 'sign_out') and (Action <> 'verify') then
       begin
         Fail(Response, 400, 'invalid_catalog_action');
         Exit;

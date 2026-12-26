@@ -16,13 +16,15 @@ func official(_ url: URL?) -> Bool {
         && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
 }
 
-final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate {
     private var request = AccountRequest(action: "", username: nil, password: nil)
     private let view: WKWebView
     private var deadline: Timer?
     private var attempted = false
     private var challenge = false
     private var navigation = 0
+    private var window: NSWindow?
+    private var confirmingVerification = false
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -45,7 +47,7 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 guard let line else { NSApp.terminate(nil); return }
                 guard line.utf8.count <= 2048,
                       let request = try? JSONDecoder().decode(AccountRequest.self, from: Data(line.utf8)),
-                      ["status", "sign_in", "sign_out"].contains(request.action) else {
+                      ["status", "sign_in", "sign_out", "verify"].contains(request.action) else {
                     self.finish("unexpected_request")
                     return
                 }
@@ -58,11 +60,55 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         self.request = request
         attempted = false
         challenge = false
-        deadline = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+        confirmingVerification = false
+        let interactive = request.action == "verify"
+        deadline = Timer.scheduledTimer(withTimeInterval: interactive ? 120 : 15, repeats: false) { [weak self] _ in
             guard let self else { return }
-            self.finish(self.challenge ? "verification_required" : "site_unavailable")
+            self.finish(self.challenge || interactive ? "verification_required" : "site_unavailable")
         }
-        view.load(URLRequest(url: request.action == "sign_in" ? login : catalog))
+        if interactive { showVerificationWindow() }
+        view.load(URLRequest(url: request.action == "sign_in" || interactive ? login : catalog))
+    }
+
+    private func showVerificationWindow() {
+        NSApp.setActivationPolicy(.regular)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 1000, height: 740),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.title = "UltraStar España — browser verification"
+        let done = NSButton(title: "Check catalog", target: self, action: #selector(checkCatalog))
+        let toolbar = NSStackView(views: [done])
+        toolbar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        let content = NSView()
+        window.contentView = content
+        for child in [toolbar, view] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            toolbar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            toolbar.topAnchor.constraint(equalTo: content.topAnchor),
+            view.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+        ])
+        self.window = window
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    @objc private func checkCatalog() {
+        confirmingVerification = true
+        view.load(URLRequest(url: catalog))
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if request.action == "verify" { finish("verification_required") }
     }
 
     private func finish(_ state: String) {
@@ -71,6 +117,13 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
         deadline = nil
         request = AccountRequest(action: "", username: nil, password: nil)
         view.stopLoading()
+        if let window {
+            window.delegate = nil
+            view.removeFromSuperview()
+            window.orderOut(nil)
+            self.window = nil
+            NSApp.setActivationPolicy(.prohibited)
+        }
         // Only fixed result codes cross the private pipe.
         print(state)
         fflush(stdout)
@@ -141,6 +194,9 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
                     view.load(URLRequest(url: logout))
                 } else if onCatalog || loginForm { finish("signed_out") }
                 else { view.load(URLRequest(url: catalog)) }
+            case "verify":
+                if signedIn { finish("signed_in") }
+                else if confirmingVerification && onCatalog { finish("signed_out") }
             default:
                 if signedIn { finish("signed_in") }
                 else { finish(onCatalog || loginForm ? "signed_out" : "unexpected_page") }

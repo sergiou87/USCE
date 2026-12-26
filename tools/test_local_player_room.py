@@ -139,6 +139,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             account_action({'action': 'status'}, 'signed_out')
             account_action(credentials, 'signed_in')
             account_action({'action': 'status'}, 'signed_in')
+            account_action({'action': 'verify'}, 'signed_in')
             account_action({'action': 'sign_out'}, 'signed_out')
             assert owner_call('start', request, owner)[0] == 409
             assert owner_call('approve', request, owner)[1]['requests'][0]['approved']

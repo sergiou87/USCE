@@ -97,7 +97,7 @@ begin
     FChild.Input.WriteBuffer(Request[1], Length(Request));
     Request := '';
     Output := '';
-    Deadline := GetTickCount64 + 35000;
+    Deadline := GetTickCount64 + 125000;
     repeat
       Available := FChild.Output.NumBytesAvailable;
       if Available > SizeOf(Buffer) then Available := SizeOf(Buffer);

@@ -28,7 +28,7 @@ begin
           SignedIn := True;
         end
         else if Action = 'sign_out' then SignedIn := False
-        else if Action <> 'status' then Halt(1);
+        else if (Action <> 'status') and (Action <> 'verify') then Halt(1);
         if SignedIn then WriteLn('signed_in') else WriteLn('signed_out');
         Flush(Output);
       finally

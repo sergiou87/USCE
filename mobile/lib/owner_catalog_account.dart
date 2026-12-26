@@ -20,6 +20,7 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
   String _state = 'unknown';
   bool _working = true;
   bool _signedIn = false;
+  String _action = 'status';
 
   @override
   void initState() {
@@ -28,7 +29,10 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
   }
 
   Future<void> _run(String action, {String? username, String? password}) async {
-    setState(() => _working = true);
+    setState(() {
+      _working = true;
+      _action = action;
+    });
     var state = 'site_unavailable';
     try {
       try {
@@ -44,7 +48,8 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
         password = null;
       }
       final timer = Stopwatch()..start();
-      while (mounted && timer.elapsed < const Duration(seconds: 40)) {
+      final timeout = Duration(seconds: action == 'verify' ? 130 : 25);
+      while (mounted && timer.elapsed < timeout) {
         state = await widget.api.catalogAccount();
         if (state != 'working') break;
         await Future<void>.delayed(const Duration(milliseconds: 650));
@@ -87,7 +92,7 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
     'unavailable' =>
       'This USCE installation does not support signing in on the server.',
     'verification_required' =>
-      'UltraStar España requested browser verification. This sign-in could not finish from the app.',
+      'UltraStar España needs a browser check. Continue on the Mac to complete it.',
     'login_failed' =>
       'UltraStar España did not sign you in. Check your credentials and try again.',
     'logout_failed' =>
@@ -117,9 +122,23 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
           if (_working) const LinearProgressIndicator(),
           Semantics(
             liveRegion: true,
-            child: Text(_working ? 'Contacting UltraStar España…' : _message),
+            child: Text(
+              _working
+                  ? _action == 'verify'
+                        ? 'Complete the check on the Mac, then click Check catalog in that window.'
+                        : 'Contacting UltraStar España…'
+                  : _message,
+            ),
           ),
           const SizedBox(height: 16),
+          if (_state == 'verification_required') ...[
+            FilledButton.icon(
+              onPressed: _working ? null : () => _run('verify'),
+              icon: const Icon(Icons.desktop_mac),
+              label: const Text('Continue on Mac'),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (_signedIn && _state != 'unavailable')
             FilledButton.tonal(
               onPressed: _working ? null : () => _run('sign_out'),
@@ -133,7 +152,7 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
                 children: [
                   TextFormField(
                     controller: _username,
-                    enabled: !_working,
+                    enabled: !_working || _action == 'status',
                     autocorrect: false,
                     enableSuggestions: false,
                     textInputAction: TextInputAction.next,
@@ -145,7 +164,7 @@ class _OwnerCatalogAccountPageState extends State<OwnerCatalogAccountPage> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _password,
-                    enabled: !_working,
+                    enabled: !_working || _action == 'status',
                     obscureText: true,
                     enableSuggestions: false,
                     autocorrect: false,

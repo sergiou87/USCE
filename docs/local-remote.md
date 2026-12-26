@@ -27,9 +27,10 @@ On a Mac running macOS 14 or newer, a paired owner can manage the computer's
 UltraStar España session from **Library → Song management → UltraStar España
 account**. The owner connection sends the password over pinned TLS. USCE passes
 it to the built-in WebKit helper through a private pipe and doesn't save it.
-If the site requires an interactive browser check, the account page reports
-that the operation could not finish. The existing catalog browser in Flutter
-uses its own session; signing in on the Mac doesn't sign in to that browser.
+If the site requires an interactive browser check, choose **Continue on Mac**
+to open the same WebKit session. Complete the check there and choose
+**Check catalog**. The existing catalog browser in Flutter uses its own session;
+signing in on the Mac doesn't sign in to that browser.
 
 Install from UltraStar España or import a `.torrent` in the owner app. The
 helper is launched on demand and uses the `-songpath` directory if one was
