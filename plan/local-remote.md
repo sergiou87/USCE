@@ -204,3 +204,20 @@ the commits:
 - As requested for the desktop-first scope, first-boot Wi-Fi provisioning is
   deferred. The appliance profile works on a network already configured by the
   operating system.
+
+### UltraStar España desktop catalog probe
+
+On Apple Silicon macOS, a windowless WKWebView received a Cloudflare
+verification page (HTTP 403), followed by the normal catalog (HTTP 200) without
+input. The existing Flutter parser returned 30 title/artist pairs and reported
+that the browser was signed out. The same probe also reached the forum login
+form (HTTP 200). These observations don't establish that future verification
+will be automatic or that authenticated downloads work.
+
+From the repository root, run `swift tools/local-remote/catalog_probe.swift`
+on macOS 14 or newer. Use `--interactive --login` to sign in on the Mac in the
+probe's dedicated browser profile, then choose **Catalog** to check the signed-in state.
+The probe emits catalog metadata and a sign-in boolean on stdout. It doesn't
+export session cookies, protected links or artwork. The client integration
+still needs a separate public metadata snapshot for the guest and owner views;
+authenticated downloads remain an owner-only operation on the server.
