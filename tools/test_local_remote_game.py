@@ -17,10 +17,11 @@ import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
+LOOPBACK_HTTP = build_opener(ProxyHandler({}))
 
 
 def wait_for(description, check, timeout=15):
@@ -40,9 +41,11 @@ def read_invitation(read, owner):
     return value if value and re.fullmatch(pattern, value) else None
 
 
-def listener_ready():
+def listener_ready(process):
+    if process.poll() is not None:
+        raise RuntimeError(f'USCE exited before starting Local Remote: {process.returncode:#x}')
     try:
-        with urlopen('http://127.0.0.1:8765/', timeout=1) as page:
+        with LOOPBACK_HTTP.open('http://127.0.0.1:8765/', timeout=1) as page:
             return b'UltraStar Player Room' in page.read()
     except (URLError, TimeoutError):
         return False
@@ -238,8 +241,8 @@ def main():
                     from local_remote_win_input import WindowsGameInput
 
                     inputs = WindowsGameInput(process)
-                    wait_for('the Windows SDL window', inputs.window, timeout=40)
-                    wait_for('the Windows player-room listener', listener_ready, timeout=40)
+                    wait_for('the Windows player-room listener', lambda: listener_ready(process), timeout=40)
+                    wait_for('the Windows SDL window', inputs.window, timeout=15)
                     inputs.press('F7')
                     time.sleep(.35)
                     inputs.press('Return')
@@ -253,7 +256,7 @@ def main():
                 code = parse_qs(invitation.fragment)['room'][0]
                 assert re.fullmatch('[A-F0-9]{24}', code)
                 base = f'{invitation.scheme}://{invitation.netloc}'
-                with urlopen(base, timeout=5) as page:
+                with LOOPBACK_HTTP.open(base, timeout=5) as page:
                     assert b'UltraStar Player Room' in page.read()
 
                 def call(route, values, token=None):
@@ -261,7 +264,7 @@ def main():
                     if token:
                         headers['Authorization'] = 'Bearer ' + token
                     request = Request(base + '/api/v1/' + route, json.dumps(values).encode(), headers)
-                    with urlopen(request, timeout=5) as response:
+                    with LOOPBACK_HTTP.open(request, timeout=5) as response:
                         return json.load(response)
 
                 token = call('join', {'code': code})['token']
@@ -292,6 +295,11 @@ def main():
             except Exception:
                 print('\n'.join(line for line in tail if not line.startswith('Local player room: ')),
                       file=sys.stderr)
+                for name in ('Error.log', 'Session.log'):
+                    log = runtime / name
+                    if windows and log.is_file():
+                        print(f'{name}:\n' + '\n'.join(log.read_text(encoding='utf-8', errors='replace')
+                                                     .splitlines()[-20:]), file=sys.stderr)
                 raise
             finally:
                 process.terminate()
