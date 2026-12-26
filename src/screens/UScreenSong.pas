@@ -292,7 +292,7 @@ type
       procedure ClearSelection;
       procedure GenerateThumbnails();
       procedure SyncCoversToSongs();
-      procedure ApplyLibraryRefresh;
+      procedure ApplyLibraryRefresh(AllowPopulatedMainMenu: boolean = false);
       procedure OnShow; override;
       destructor Destroy; override;
       procedure OnWindowResized; override;
@@ -5528,7 +5528,7 @@ begin
   end;
 end;
 
-procedure TScreenSong.ApplyLibraryRefresh;
+procedure TScreenSong.ApplyLibraryRefresh(AllowPopulatedMainMenu: boolean);
 var
   Retired: TList;
   SelectedPath, Category: UTF8String;
@@ -5536,7 +5536,7 @@ var
   OldPosition, OldListTop, GridOffset, Candidate: integer;
   PlaylistPaths, NewIds, VisiblePaths: TStringList;
   Song: TSong;
-  EmptyMainMenu, ReloadPreview, ResumeVideoPreview: boolean;
+  MainMenu, ReloadPreview, ResumeVideoPreview: boolean;
   SavedVideo: IVideo;
   SavedPreviewEnd: real;
   function SelectionKey(const Entry: TSong): UTF8String;
@@ -5571,18 +5571,16 @@ var
     end;
   end;
 begin
-  EmptyMainMenu := (Display.CurrentScreen = @ScreenMain) and (Songs.SongList.Count = 0);
-  if EmptyMainMenu then
+  MainMenu := Display.CurrentScreen = @ScreenMain;
+  if MainMenu then
   begin
-    if not ScreenMain.ShowFinish then Exit;
+    if not ScreenMain.ShowFinish or ((Songs.SongList.Count > 0) and not AllowPopulatedMainMenu) then Exit;
   end
-  else if not ShowFinish or (Display.CurrentScreen <> @ScreenSong) then Exit;
-  if (Display.NextScreen <> nil) or (Display.NextScreenWithCheck <> nil) or
+  else if not ShowFinish or (Display.CurrentScreen <> @ScreenSong) or
      (Mode <> smNormal) or (isScrolling and (CatSongs.VisibleSongs > 0)) or
-     MakeMedley or ScreenSongMenu.Visible or
-     ScreenPopupError.Visible or ScreenPopupCheck.Visible or
-     ScreenPopupHelp.Visible or ScreenPopupInfo.Visible or
-     ScreenSongJumpto.Visible or ScreenContinuousPlayback.Session.Active or
+     MakeMedley or ScreenSongMenu.Visible or ScreenSongJumpto.Visible then Exit;
+  if (Display.NextScreen <> nil) or (Display.NextScreenWithCheck <> nil) or
+     ModalPopupOpen or ScreenContinuousPlayback.Session.Active or
      not Songs.RefreshReady then Exit;
   SelectedPath := '';
   SavedPreviewEnd := PreviewEnd;
@@ -5624,7 +5622,7 @@ begin
       Exit;
     end;
     try
-      RefreshingPlayingPreview := not EmptyMainMenu and HasSelection and
+      RefreshingPlayingPreview := not MainMenu and HasSelection and
         (PreviewOpened = Interaction) and not AudioPlayback.Finished;
       if RefreshingPlayingPreview then
       begin
@@ -5668,7 +5666,7 @@ begin
           end;
           Inc(Index);
         end;
-      if not EmptyMainMenu then OnShow;
+      if not MainMenu then OnShow;
       if (OldCategory = -3) and (PlaylistMan.CurPlaylist >= 0) then
         PlaylistMan.ApplyPlayList(PlaylistMan.CurPlaylist)
       else if Category <> '' then

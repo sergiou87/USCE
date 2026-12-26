@@ -88,6 +88,7 @@ uses
   UIni,
   ULanguage,
   ULog,
+  UMain,
   UNote,
   UParty, UPlaylist,
   URenderer,
@@ -357,7 +358,7 @@ end;
 function TScreenMain.Draw: boolean;
 begin
   UpdatePreviews;
-  ScreenSong.ApplyLibraryRefresh;
+  ScreenSong.ApplyLibraryRefresh(LocalSongLibraryRefreshPending);
   if Assigned(Songs) and (Songs.FailedSongCount <> LastFailedSongCount) then
   begin
     LastFailedSongCount := Songs.FailedSongCount;

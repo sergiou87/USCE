@@ -317,7 +317,12 @@ def main():
                                 assert (installed / file.name).read_bytes() == file.read_bytes()
                         catalog = call('catalog', {'query': TITLE}, token)
                         assert catalog['total'] == 1 and catalog['songs'][0]['title'] == TITLE, catalog
-                        print('Installed chart and audio match seed; guest catalog shows the song after refresh')
+                        installed_request = call('request', {'catalogKey': catalog['songs'][0]['catalogKey']}, token)
+                        room = call_room()
+                        assert room['screen'] == 'main_menu', room
+                        assert any(item['id'] == installed_request['id'] and item['available']
+                                   for item in room['requests']), room
+                        print('Installed chart and audio match seed; guest requested the song after refresh on the main menu')
                     else:
                         run_owner(args.dart, invitation, press, call_room, windows)
             except Exception:

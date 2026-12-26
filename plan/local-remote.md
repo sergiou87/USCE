@@ -155,9 +155,27 @@ the commits:
   imported, but creating its session raised an access violation (also observed
   with 2.1.1). The installed helper exited with `0xC0000005` after receiving a
   valid generated torrent. The same test torrent downloaded from the local
-  test peer on macOS. Windows torrent installation and library refresh are
-  still unverified; repeat on native x64 Windows to distinguish an emulation
-  issue from a Windows-wide failure.
+  test peer on macOS.
+- On native x64 Windows 11 Pro (build 26200, AMD Ryzen 5 6600H), the pinned
+  libtorrent 2.1.3 wheel under x64 Python 3.13 opened a listening session on
+  loopback. The freshly built standalone helper passed its runtime check and
+  installed the generated song from a loopback peer. The chart and audio
+  matched the seed byte-for-byte. All seven song-helper tests, all three
+  native transport tests, and the Pascal Local Remote API fixture passed.
+  The session startup failure seen in the ARM64 VM did not reproduce here.
+  The first installed-game smoke run reached `refreshing` and timed out on a
+  populated main menu. The library refresh previously published only from
+  song selection or an empty main menu. A pending Local Remote song job can
+  now publish from a stable main menu even when the library already has songs.
+  After rebuilding, a fresh NSIS test install ran on a private Windows desktop
+  with elevation, registry writes, and shortcuts disabled in the test installer.
+  It used the 2026.12.1 media DLLs and themes; the game, native transport, and
+  helper were freshly built. The installed binaries and helper notices matched
+  the staged files by SHA-256. The Dart owner adapter installed the fixture
+  torrent, and the guest API found and accepted a request for the new song while
+  USCE remained at the main menu. The packaged playback smoke test also passed.
+  The standard installer built successfully; its system integration was not
+  exercised on this machine.
 - Physical validation remains: scan the codes from real phones and sing through
   a complete session using the shipped Windows, macOS, and Linux packages;
   verify firewall and local-network prompts, playback during a download, and

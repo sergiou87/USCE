@@ -44,6 +44,7 @@ var
 
 
 function ModalPopupOpen: boolean;
+function LocalSongLibraryRefreshPending: boolean;
 procedure ApplyRemoteBridgeSettings;
 procedure Main;
 procedure MainLoop;
@@ -501,6 +502,12 @@ begin
     Exit;
   end;
   Result := True;
+end;
+
+function LocalSongLibraryRefreshPending: boolean;
+begin
+  Result := Assigned(LocalPlayerRoom) and not LocalRoomStopping and
+    LocalPlayerRoom.NeedsLibraryRefresh;
 end;
 
 procedure UpdateLocalPlayerRoom;
