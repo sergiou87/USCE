@@ -68,3 +68,19 @@ The expected final screen is `song_select`, after `player_setup` and `singing`.
 Pass neither a DLL override nor a development DLL path: the test is meant to
 exercise the package as shipped. It requires an interactive Windows desktop
 for the SDL window and local pairing confirmation.
+
+## Physical-phone acceptance
+
+1. Put the computer and phone on the same Wi-Fi or LAN, enable Local Remote,
+   and allow incoming connections if the desktop firewall prompts for USCE.
+2. Unlock the iPhone. In the owner app, tap **Scan owner code**, allow Camera
+   access, and scan the QR from **F8** in USCE. Allow Local Network access if
+   iOS asks, then confirm pairing in USCE. Check that the owner request inbox
+   opens and that an owner control changes the game screen.
+3. In **F7 → Invite players**, display the player QR. Scan it with the phone's
+   camera and open the link in Safari. Find a song and request it; verify it
+   appears in the owner's inbox. The same iPhone can switch between the owner
+   app and Safari; a second phone can test simultaneous use.
+4. Approve and start the request, assign a real microphone in player setup,
+   and sing through results. Check that a score is recorded and that the
+   owner can return to song selection.

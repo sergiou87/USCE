@@ -150,6 +150,13 @@ the commits:
   direct-display startup on the appliance hardware. The current packaged
   torrent helper requires macOS 15 or later; the game and remote playback controls
   keep their existing macOS requirements.
+- Physical iPhone setup: a separately signed **USCE Owner Test** build was
+  installed on the paired iPhone without replacing the existing Songs Finder
+  app. iOS refused to launch it while the phone was locked. The packaged macOS
+  game listened on both LAN ports, and macOS firewall logs showed an incoming
+  connection prompt with a decision still pending. Until the phone is unlocked
+  and the firewall prompt is answered, the QR, browser join, and iOS Local
+  Network permission flows are unverified.
 - As requested for the desktop-first scope, first-boot Wi-Fi provisioning is
   deferred. The appliance profile works on a network already configured by the
   operating system.
