@@ -93,7 +93,8 @@ def run_owner(dart, invitation, press, call_room, windows=False):
     lines = queue.Queue()
     last_room = None
     mode = '--windows-game' if windows else '--game'
-    with subprocess.Popen([dart, 'run', 'tool/check_owner_flow.dart', mode, invitation],
+    package_config = ROOT / 'mobile/.dart_tool/package_config.json'
+    with subprocess.Popen([dart, f'--packages={package_config}', 'tool/check_owner_flow.dart', mode, invitation],
                           cwd=ROOT / 'mobile', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True) as phone:
         def collect():
@@ -149,7 +150,7 @@ def run_owner(dart, invitation, press, call_room, windows=False):
             screen('song_select')
             expect('Dart owner client: pinned TLS, pairing, approval and start passed')
             assert phone.wait(timeout=5) == 0
-            print('Built USCE completed browser request → Flutter owner control → singing → song selection')
+            print('Built USCE completed browser request, Flutter owner control, singing, and return to song selection')
         except Exception:
             if last_room is not None:
                 print(f'Last room state: {last_room}', file=sys.stderr)
@@ -198,7 +199,7 @@ def main():
         if sdk.is_file():
             args.dart = str(sdk)
     game = args.game.resolve()
-    with tempfile.TemporaryDirectory(prefix='usce-local-game-') as temp:
+    with tempfile.TemporaryDirectory(prefix='usce-local-game-', ignore_cleanup_errors=windows) as temp:
         root = Path(temp)
         runtime = root / 'game'
         runtime.mkdir()
@@ -226,6 +227,10 @@ def main():
         command = [str(executable), '-windowed', '--local-remote', '127.0.0.1',
                    '-songpath', str(songs), '-configfile', str(root / 'config.ini'),
                    '-scorefile', str(root / 'scores.db'), '--ignore-duplicate-song-warnings']
+        if windows:
+            # The box profile publishes its player invitation when the real
+            # main menu is ready, including in GUI builds with no stdout.
+            command.append('--karaoke-box')
         with subprocess.Popen(command, cwd=runtime, env=environment, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT) as process:
             def collect():
@@ -243,9 +248,6 @@ def main():
                     inputs = WindowsGameInput(process)
                     wait_for('the Windows player-room listener', lambda: listener_ready(process), timeout=40)
                     wait_for('the Windows SDL window', inputs.window, timeout=15)
-                    inputs.press('F7')
-                    time.sleep(.35)
-                    inputs.press('Return')
                     link = wait_for('the Windows player link', lambda: read_invitation(inputs.clipboard, False))
                     if args.dart:
                         inputs.press('Return')  # The player QR's default button opens owner pairing.
@@ -307,6 +309,7 @@ def main():
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
+                    process.wait(timeout=5)
 
 
 if __name__ == '__main__':

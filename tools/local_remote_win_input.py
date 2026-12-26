@@ -4,6 +4,19 @@ import ctypes
 from ctypes import wintypes
 
 
+class KeyboardInput(ctypes.Structure):
+    _fields_ = [('key', wintypes.WORD), ('scan', wintypes.WORD), ('flags', wintypes.DWORD),
+                ('time', wintypes.DWORD), ('extra', ctypes.c_size_t)]
+
+
+class InputData(ctypes.Union):
+    _fields_ = [('keyboard', KeyboardInput), ('mouse', ctypes.c_size_t * 4)]
+
+
+class Input(ctypes.Structure):
+    _fields_ = [('type', wintypes.DWORD), ('data', InputData)]
+
+
 class WindowsGameInput:
     def __init__(self, process):
         self.process = process
@@ -22,12 +35,17 @@ class WindowsGameInput:
         self.user32.PostMessageW.restype = wintypes.BOOL
         self.user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
         self.user32.MapVirtualKeyW.restype = wintypes.UINT
+        self.user32.GetForegroundWindow.restype = wintypes.HWND
+        self.user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        self.user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
+        self.user32.SendInput.restype = wintypes.UINT
         self.user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
         self.user32.OpenClipboard.argtypes = [wintypes.HWND]
         self.user32.OpenClipboard.restype = wintypes.BOOL
         self.user32.CloseClipboard.restype = wintypes.BOOL
         self.user32.GetClipboardData.argtypes = [wintypes.UINT]
         self.user32.GetClipboardData.restype = wintypes.HANDLE
+        self.user32.GetClipboardOwner.restype = wintypes.HWND
         self.kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
         self.kernel32.GlobalLock.restype = ctypes.c_void_p
         self.kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
@@ -56,6 +74,16 @@ class WindowsGameInput:
             raise RuntimeError('The test game has no visible SDL window on this Windows desktop')
         vk = {'F7': 0x76, 'F8': 0x77, 'Left': 0x25, 'Return': 0x0D}[key]
         scan = self.user32.MapVirtualKeyW(vk, 0)
+        # Some SDL Windows keyboard backends discard posted keys whose state
+        # does not match the OS. Use native keys only while our test owns focus.
+        if self.user32.GetForegroundWindow() != window:
+            self.user32.SetForegroundWindow(window)
+        if self.user32.GetForegroundWindow() == window:
+            extended = int(key == 'Left')
+            events = (Input * 2)(*(Input(1, InputData(keyboard=KeyboardInput(0, scan, flags, 0, 0)))
+                                   for flags in (0x8 | extended, 0xA | extended)))
+            if self.user32.SendInput(2, events, ctypes.sizeof(Input)) == 2:
+                return
         flags = 1 | (scan << 16)
         if key == 'Left':
             flags |= 1 << 24
@@ -70,6 +98,12 @@ class WindowsGameInput:
         if not self.user32.OpenClipboard(None):
             return None
         try:
+            owner = self.user32.GetClipboardOwner()
+            pid = wintypes.DWORD()
+            if owner:
+                self.user32.GetWindowThreadProcessId(owner, ctypes.byref(pid))
+            if pid.value != self.process.pid:
+                return None
             handle = self.user32.GetClipboardData(13)  # CF_UNICODETEXT
             if not handle:
                 return None

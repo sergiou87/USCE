@@ -54,6 +54,8 @@ another USCE instance is closed. With Python and Flutter available, run the
 following from the source checkout. The test copies the portable package into
 a temporary directory, uses a generated lyrics-only chart, and drives only the
 test game's window. It reads the invitations USCE writes to the clipboard.
+On Windows it uses `--karaoke-box` to show the first invitation once the GUI
+main menu is ready, without relying on console output from the packaged game.
 
 ```powershell
 Push-Location mobile

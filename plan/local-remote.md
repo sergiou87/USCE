@@ -137,6 +137,13 @@ the commits:
   transferred from a loopback peer on macOS, and the standalone Apple Silicon
   helper ran its packaged libtorrent self-check. The iOS simulator app and
   Android debug APK both build.
+- Verified: on Windows 11 ARM64 with x64 emulation, the smoke test observed
+  `player_setup`, `singing`, and return to `song_select` for a browser-requested
+  song approved and started through the Flutter API adapter. The run used the
+  current Win64 game and Local Remote DLL in a copy of the 2026.12.1 portable
+  package; the existing release supplied the media DLLs and assets. It was a
+  lyrics-only test, not a run of a newly built release installer. All three
+  Windows native tests passed, including bounded HTTP shutdown.
 - Physical validation remains: scan the codes from real phones and sing through
   a complete session using the shipped Windows, macOS, and Linux packages;
   verify firewall and local-network prompts, playback during a download, and
