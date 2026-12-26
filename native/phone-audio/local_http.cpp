@@ -256,7 +256,7 @@ uint32_t usce_http_create_identity(char *pem, uint32_t capacity) {
     std::unique_ptr<BIGNUM, decltype(&BN_free)> serial(BN_new(), BN_free);
     if (!key || !cert || !output || !serial) return 0;
 
-    X509_NAME *name = X509_get_subject_name(cert.get());
+    std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(), X509_NAME_free);
     const unsigned char common_name[] = "USCE Local Remote";
     constexpr long validity = 60L * 60 * 24 * 365 * 5;
     if (X509_set_version(cert.get(), 2) != 1 ||
@@ -265,8 +265,9 @@ uint32_t usce_http_create_identity(char *pem, uint32_t capacity) {
         !X509_gmtime_adj(X509_getm_notBefore(cert.get()), -86400) ||
         !X509_gmtime_adj(X509_getm_notAfter(cert.get()), validity) ||
         X509_set_pubkey(cert.get(), key.get()) != 1 || !name ||
-        X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, common_name, -1, -1, 0) != 1 ||
-        X509_set_issuer_name(cert.get(), name) != 1 ||
+        X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC, common_name, -1, -1, 0) != 1 ||
+        X509_set_subject_name(cert.get(), name.get()) != 1 ||
+        X509_set_issuer_name(cert.get(), name.get()) != 1 ||
         X509_sign(cert.get(), key.get(), EVP_sha256()) <= 0 ||
         PEM_write_bio_X509(output.get(), cert.get()) != 1 ||
         PEM_write_bio_PrivateKey(output.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1) {
@@ -275,7 +276,7 @@ uint32_t usce_http_create_identity(char *pem, uint32_t capacity) {
 
     char *bytes = nullptr;
     const long length = BIO_get_mem_data(output.get(), &bytes);
-    if (length <= 0 || length >= capacity) return 0;
+    if (length <= 0 || static_cast<unsigned long>(length) >= capacity) return 0;
     std::memcpy(pem, bytes, static_cast<size_t>(length));
     pem[length] = '\0';
     return static_cast<uint32_t>(length);
