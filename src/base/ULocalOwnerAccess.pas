@@ -98,7 +98,7 @@ begin
     Result := RenameFile(Temp, FPath);
     {$ENDIF}
   finally
-    if not Result then DeleteFile(Temp);
+    if not Result then SysUtils.DeleteFile(Temp);
   end;
 end;
 
