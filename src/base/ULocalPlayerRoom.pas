@@ -747,7 +747,7 @@ begin
     try
       Stream := TRemoteMediaStream.Create(FileName);
       try
-        if (Stream.Total >= 8) and (Stream.Total <= 512 * 1024) then
+        if Stream.Total >= 8 then
         begin
           Bytes := '';
           while Stream.Remaining > 0 do Bytes := Bytes + Stream.ReadChunk;

@@ -2,6 +2,7 @@
 """Run the local request and browser API fixtures against the staged native ABI."""
 
 import argparse
+import base64
 import hashlib
 import http.client
 import json
@@ -23,7 +24,7 @@ def read_line(stream):
 
 
 def run_room(fixture, library, state, helper, dart, mobile):
-    cover_bytes = b'\x89PNG\r\n\x1a\nfixture'
+    cover_bytes = b'\x89PNG\r\n\x1a\n' + b'fixture' * (80 * 1024)
     (helper.parent / 'cover.png').write_bytes(cover_bytes)
     with subprocess.Popen([str(fixture), str(library), str(state), str(helper), str(helper.parent)], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as process:
@@ -186,7 +187,8 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert game('selector-ready') == 'song.random'
             assert owner_call('command', owner_random, owner) == (200, {'status': 'accepted'})
             assert owner_call('complete', claim)[0] == 403
-            assert owner_call('songCover', {'catalogKey': 'first'}, owner) == (200, {'cover': 'iVBORw0KGgpmaXh0dXJl'})
+            assert owner_call('songCover', {'catalogKey': 'first'}, owner) == (
+                200, {'cover': base64.b64encode(cover_bytes).decode('ascii')})
             credentials = {'action': 'sign_in', 'username': 'fixture user', 'password': 'fixture-"password"/with symbols'}
             assert call('owner/catalogAccountAction', credentials, player)[0] == 404
             assert owner_call('catalogAccountAction', credentials, player)[0] == 401
