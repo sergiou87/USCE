@@ -13,12 +13,19 @@ using Microsoft.Web.WebView2.WinForms;
 sealed class CatalogAccount : Form
 {
     const string CatalogSite = "https://ultrastar-es.org";
+    const string GoogleOrigin = "https://www.google.com";
+    const string Search = GoogleOrigin + "/search?q=UltraStar+Espa%C3%B1a";
     const string Forum = CatalogSite + "/foro/ucp.php?mode=login";
     const string Catalog = CatalogSite + "/es/canciones";
     readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
     readonly string scripts;
     CoreWebView2 web;
+    ulong navigationId;
+    bool pageLoaded;
+    bool entryStarted;
+    bool searchResultClicked;
+    bool siteVerified;
     bool showingVerification;
     bool pendingVerification;
     Stopwatch requestTime;
@@ -88,6 +95,14 @@ sealed class CatalogAccount : Form
         web.Settings.IsPasswordAutosaveEnabled = false;
         web.Settings.IsGeneralAutofillEnabled = false;
         web.Settings.IsWebMessageEnabled = false;
+        web.NavigationStarting += (_, args) => {
+            navigationId = args.NavigationId;
+            pageLoaded = false;
+        };
+        web.NavigationCompleted += (_, args) => {
+            if (args.NavigationId == navigationId)
+                pageLoaded = args.IsSuccess && args.HttpStatusCode >= 200 && args.HttpStatusCode < 300;
+        };
         web.DownloadStarting += (_, args) => { args.Cancel = true; };
         web.PermissionRequested += (_, args) => { args.State = CoreWebView2PermissionState.Deny; };
     }
@@ -121,12 +136,16 @@ sealed class CatalogAccount : Form
     async Task<object> Evaluate(string method, params object[] arguments)
     {
         if (Official(web.Source) == null) throw new InvalidOperationException();
-        var args = json.Serialize(arguments);
+        return await EvaluateOnPage("location.origin === 'https://ultrastar-es.org' || " +
+            "location.origin === 'https://www.ultrastar-es.org'", method, arguments);
+    }
+
+    async Task<object> EvaluateOnPage(string condition, string method, params object[] arguments)
+    {
         var result = json.Deserialize<Dictionary<string, object>>(await web.CallDevToolsProtocolMethodAsync(
             "Runtime.evaluate", json.Serialize(new {
-                expression = "(location.origin === 'https://ultrastar-es.org' || " +
-                    "location.origin === 'https://www.ultrastar-es.org') ? " +
-                    scripts + "." + method + "(..." + args + ") : undefined",
+                expression = "(" + condition + ") ? " + scripts + "." + method + "(..." +
+                    json.Serialize(arguments) + ") : undefined",
                 returnByValue = true, awaitPromise = true })));
         object value;
         if (result.ContainsKey("exceptionDetails") ||
@@ -147,17 +166,39 @@ sealed class CatalogAccount : Form
         return obj.TryGetValue(key, out value) && Equals(value, true);
     }
 
-    async Task<Dictionary<string, object>> InspectCurrentPage()
+    async Task<bool> CheckSiteEntry()
     {
+        var address = new Uri(web.Source);
+        if (pageLoaded && !searchResultClicked && address.GetLeftPart(UriPartial.Authority) == GoogleOrigin &&
+            address.AbsolutePath == "/search")
+        {
+            await Navigate(async () => {
+                searchResultClicked = Equals(await EvaluateOnPage(
+                    "location.origin === 'https://www.google.com' && location.pathname === '/search'",
+                    "openSearchResult"), true);
+                return searchResultClicked;
+            });
+        }
+
+        if (!pageLoaded || Official(web.Source) == null) return false;
+        var checkedNavigation = navigationId;
+        var challenge = await Evaluate("needsVerification");
+        return Equals(challenge, false) && pageLoaded && navigationId == checkedNavigation;
+    }
+
+    async Task<Dictionary<string, object>> InspectCurrentPage(bool enteringSite)
+    {
+        if (enteringSite)
+            return new Dictionary<string, object> { { "verification", !await CheckSiteEntry() } };
         // Redirects can leave the catalog site. Show the page for manual completion.
         if (Official(web.Source) == null)
             return new Dictionary<string, object> { { "verification", true } };
         return (Dictionary<string, object>)await Evaluate("inspect");
     }
 
-    async Task<Dictionary<string, object>> Inspect()
+    async Task<Dictionary<string, object>> Inspect(bool enteringSite = false)
     {
-        var page = await InspectCurrentPage();
+        var page = await InspectCurrentPage(enteringSite);
         pendingVerification = Flag(page, "verification");
         if (!pendingVerification) return page;
         showingVerification = true;
@@ -169,7 +210,7 @@ sealed class CatalogAccount : Form
             while (Flag(page, "verification") && requestTime.ElapsedMilliseconds < 24000)
             {
                 await Task.Delay(500);
-                try { page = await InspectCurrentPage(); }
+                try { page = await InspectCurrentPage(enteringSite); }
                 catch (InvalidOperationException) { /* The site may be navigating. */ }
             }
             pendingVerification = Flag(page, "verification");
@@ -197,6 +238,16 @@ sealed class CatalogAccount : Form
         if (action != "status" && action != "sign_in" && action != "sign_out" &&
             action != "search" && action != "install") return "unexpected_page";
         await Initialize();
+        if (!siteVerified)
+        {
+            if (!entryStarted)
+            {
+                if (!await Open(Search)) return "site_unavailable";
+                entryStarted = true;
+            }
+            if (Flag(await Inspect(enteringSite: true), "verification")) return "verification_required";
+            siteVerified = true;
+        }
         Dictionary<string, object> page = null;
         if (pendingVerification)
         {

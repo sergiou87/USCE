@@ -67,10 +67,12 @@ computer in iOS Keychain or encrypted Android storage. Use **Forget saved
 credentials** to remove them from the phone.
 USCE selects the site's **Remember me** option when available so the browser
 session can survive a restart.
-The helper opens the official forum login page first, even for a status check
-or search. It only opens **Canciones**
-after confirming a signed-in session. If the site requires browser verification
-on Windows, complete it in the UltraStar España window on the computer. The
+On Windows, the helper starts by searching Google for **UltraStar España** and
+opening the official result. It waits for the landing page to clear browser
+verification before opening the forum login page, even for a status check or
+search. On macOS, the helper starts at the forum login page. Both only open
+**Canciones** after confirming a signed-in session. If the site requires browser
+verification on Windows, complete it in the UltraStar España window on the computer. The
 window can follow redirects and open pop-ups on other domains. If the check
 times out on Windows, the verification window stays open so the owner
 can finish the check and retry from the app. In **Songs → UltraStar España**, the owner

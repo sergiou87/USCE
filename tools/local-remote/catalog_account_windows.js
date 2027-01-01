@@ -1,8 +1,30 @@
 ({
-  inspect() {
-    const verification = !!document.querySelector(
+  needsVerification() {
+    return !!document.querySelector(
       '#challenge-form, #cf-challenge-running, #challenge-stage, .cf-turnstile') ||
       /^(just a moment|un momento|attention required)/i.test(document.title);
+  },
+
+  openSearchResult() {
+    for (const link of document.querySelectorAll('#search a[href]')) {
+      if (!link.querySelector('h3') || link.closest('#tads, #tadsb, [data-text-ad]')) continue;
+      let url = new URL(link.href);
+      if (url.origin === location.origin && url.pathname === '/url') {
+        const target = URL.parse(url.searchParams.get('url') || url.searchParams.get('q') || '');
+        if (!target) continue;
+        url = target;
+      }
+      if ((url.origin !== 'https://ultrastar-es.org' && url.origin !== 'https://www.ultrastar-es.org') ||
+          url.username || url.password) continue;
+      link.target = '_self';
+      link.click();
+      return true;
+    }
+    return false;
+  },
+
+  inspect() {
+    const verification = this.needsVerification();
     const forum = location.pathname === '/foro/ucp.php';
     const login = forum && !!document.querySelector('input[type=password]');
     const logout = [...document.querySelectorAll('a[href]')].map(link => new URL(link.href))
