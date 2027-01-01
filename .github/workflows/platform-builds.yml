@@ -192,6 +192,8 @@ jobs:
           python tools/local-remote/build-helper.py --output game --notices-dir game/runtime
       - name: Verify packaged Windows DLL loading without development paths
         run: python tools/check_windows_runtime.py game
+      - name: Bundle the Windows catalog account helper
+        run: ./tools/local-remote/build-catalog-account-windows.ps1
       - name: Create installer
         run: |
           del game\*.debug

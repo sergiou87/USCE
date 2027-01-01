@@ -34,7 +34,7 @@ D-pad and playback keys. The browser's Back button returns players to **Songs**;
 Android's Back button returns the owner to **Queue**.
 
 Guests can switch **Songs** from **Installed** to **UltraStar España** when the
-Mac server has an active catalog session. **Request** sends the song to
+game has an active catalog session. **Request** sends the song to
 **Download requests** in the owner's **Requests** screen. The owner can approve
 or dismiss it. These requests do not start downloads or join the playback
 queue. Only the owner app can manage the catalog account.
@@ -56,21 +56,24 @@ phone's secure storage. Discovery never supplies the trusted fingerprint.
 
 ## Song management
 
-On a Mac running macOS 14 or newer, a paired owner can manage the computer's
-UltraStar España session from **Settings → UltraStar España account**. The owner connection sends the password over pinned TLS. USCE passes
-it to the built-in WebKit helper through a private pipe and doesn't save it on
-the Mac. The owner app remembers the last submitted credentials for the paired
+On Windows with Microsoft Edge WebView2 Runtime or on macOS 14 or newer, a
+paired owner can manage the computer's UltraStar España session from
+**Settings → UltraStar España account**. The owner connection sends the
+password over pinned TLS. USCE passes it through a private pipe to the account
+helper (WebView2 on Windows, WebKit on macOS) and doesn't save it on the computer.
+The owner app remembers the last submitted credentials for the paired
 computer in iOS Keychain or encrypted Android storage. Use **Forget saved
 credentials** to remove them from the phone.
-USCE selects the site's **Remember me** option when available so the Mac's
-browser session can survive a restart.
-The Mac's WebKit session opens the forum login page first, even when the first
-request is an account status check or a search. It only opens **Canciones**
-after confirming a signed-in session. The helper never opens a window. If the
-website does not complete its browser check within the timeout, the app reports
-the failure so the owner can retry later. In **Songs → UltraStar España**, the owner
+USCE selects the site's **Remember me** option when available so the browser
+session can survive a restart.
+The helper opens the official forum login page first, even for a status check
+or search. It only opens **Canciones**
+after confirming a signed-in session. If the site requires browser verification
+on Windows, complete it in the UltraStar España window on the computer. If the
+check times out on Windows, the verification window stays open so the owner
+can finish the check and retry from the app. In **Songs → UltraStar España**, the owner
 can search by title or artist and page through results. An install sends only a
-catalog result ID to USCE. The Mac retrieves the torrent in its signed-in
+catalog result ID to USCE. The helper retrieves the torrent in its signed-in
 session and queues it in the existing song installer. The phone can still
 import a local `.torrent` file separately.
 Catalog downloads retain their artwork in **Downloads**, which opens from
@@ -98,6 +101,9 @@ python -m pip install -r tools/local-remote/requirements.txt
 python tools/local-remote/install-wheel.py
 python tools/local-remote/build-helper.py --output game --notices-dir game/runtime
 ```
+
+For a Windows build with account support, also run
+`powershell -ExecutionPolicy Bypass -File tools/local-remote/build-catalog-account-windows.ps1`.
 
 The macOS helper built with the current upstream wheel requires macOS 15 or
 later. This does not change the minimum OS for the USCE game or playback remote.

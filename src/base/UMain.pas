@@ -363,6 +363,10 @@ begin
     {$IFDEF MSWINDOWS}HelperPath := HelperPath + '.exe';{$ENDIF}
   end;
   CatalogHelper := '';
+  {$IFDEF MSWINDOWS}
+  CatalogHelper := ExtractFilePath(LibraryPath) + 'runtime' + PathDelim +
+    'catalog-account' + PathDelim + 'usce-catalog-account.exe';
+  {$ENDIF}
   {$IFDEF DARWIN}
   CatalogHelper := ExtractFilePath(LibraryPath) + 'usce-catalog-account';
   {$ENDIF}

@@ -210,6 +210,7 @@ SetOutPath "$INSTDIR\runtime"
 File ..\game\runtime\native-licenses.txt
 File ..\game\runtime\phone-audio.json
 File /nonfatal ..\game\runtime\usce-song-helper-notices.txt
+File /nonfatal /r ..\game\runtime\catalog-account
 SetOutPath "$INSTDIR"
 File /r /x .git /x .gitignore ..\game\avatars
 
