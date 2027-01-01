@@ -100,9 +100,7 @@ class OwnerRequestsPage extends StatelessWidget {
               'Download requests',
               hint: !session.canInstall
                   ? 'Song installation is unavailable on the UltraStar computer.'
-                  : session.downloadActive
-                  ? 'You can approve another when the current download finishes.'
-                  : 'Approve a song to install it from UltraStar España.',
+                  : 'Approve a song to add it to Downloads.',
             ),
             if (session.installing) const LinearProgressIndicator(),
           ],
@@ -135,13 +133,12 @@ class OwnerRequestsPage extends StatelessWidget {
                           (api) => api.dismissDownloadRequest(song.id),
                         ),
                       ),
-                approve: session.canStartDownload
+                approve: session.canQueueDownload
                     ? () => runOwnerAction(
                         context,
                         () =>
                             session.installEspanaSong(song.id, requested: true),
-                        success:
-                            'Download started. Follow it in Songs, Downloads.',
+                        success: 'Download added. Follow it in Downloads.',
                       )
                     : null,
               ),

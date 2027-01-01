@@ -99,7 +99,7 @@ class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
   Future<void> _install(EspanaSong song) => runOwnerAction(
     context,
     () => widget.session.installEspanaSong(song.id),
-    success: 'Download started. Follow it in Downloads.',
+    success: 'Download added. Follow it in Downloads.',
   );
 
   Future<void> _details(EspanaSong song) async {
@@ -112,7 +112,7 @@ class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
           artist: song.artist,
           source: 'UltraStar España',
           cover: SongCover(bytes: song.cover, title: song.title, size: 240),
-          canInstall: song.id.isNotEmpty && widget.session.canStartDownload,
+          canInstall: song.id.isNotEmpty && widget.session.canQueueDownload,
         ),
       ),
     );
@@ -211,7 +211,7 @@ class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
             if (song.id.isNotEmpty)
               IconButton.filledTonal(
                 tooltip: 'Install ${song.title}',
-                onPressed: _loading || !widget.session.canStartDownload
+                onPressed: _loading || !widget.session.canQueueDownload
                     ? null
                     : () => _install(song),
                 icon: const Icon(Icons.download_rounded),

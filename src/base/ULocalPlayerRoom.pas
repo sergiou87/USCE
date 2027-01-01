@@ -942,8 +942,7 @@ begin
   if Path = APIRoot + 'owner/downloads' then
   begin
     if FJobs <> nil then
-      ReplyJSON(Response, 200, TJSONObject.Create(['available', FJobs.Available,
-        'queueSupported', True, 'jobs', FJobs.Snapshot]))
+      ReplyJSON(Response, 200, TJSONObject.Create(['available', FJobs.Available, 'jobs', FJobs.Snapshot]))
     else
       ReplyJSON(Response, 200, TJSONObject.Create(['available', False, 'jobs', TJSONArray.Create]));
     Exit;

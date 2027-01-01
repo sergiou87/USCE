@@ -77,7 +77,10 @@ catalog result ID to USCE. The helper retrieves the torrent in its signed-in
 session and queues it in the existing song installer. The phone can still
 import a local `.torrent` file separately.
 Catalog downloads retain their artwork in **Downloads**, which opens from
-**Songs** or **Settings**. Active jobs can be cancelled there. **Songs →
+**Songs** or **Settings**. You can keep adding songs while an install runs.
+USCE installs them in the order they were added, one at a time. Active and
+waiting jobs can be cancelled in **Downloads**. The queue lives in the current
+USCE session and is cleared when USCE closes. **Songs →
 Installed** shows available local covers and opens the song's details when
 tapped.
 

@@ -278,7 +278,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert cancelled['state'] == 'queued'
             assert owner_call('cancelDownload', {'id': cancelled['id']}, owner)[0] == 200
             status, data = owner_call('downloads', {}, owner)
-            assert status == 200 and data['queueSupported']
+            assert status == 200
             assert [job['id'] for job in data['jobs'][:2]] == [first['id'], waiting['id']]
             assert all(job['id'] != cancelled['id'] for job in data['jobs'])
             assert game('refresh') == 'refreshed'

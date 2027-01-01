@@ -45,7 +45,7 @@ class OwnerDownloadsPage extends StatelessWidget {
         final torrent = await _pick();
         if (torrent == null) return;
         await session.runInstall((api) => api.download(torrent));
-        if (context.mounted) showRoomMessage(context, 'Download started.');
+        if (context.mounted) showRoomMessage(context, 'Download added.');
       });
 
   @override
@@ -72,12 +72,14 @@ class OwnerDownloadsPage extends StatelessWidget {
                   title: 'No recent downloads',
                   hint: 'Songs you install or move to trash appear here.',
                 ),
-              for (final job in session.jobs)
+              for (final (index, job) in session.jobs.indexed)
                 SongRow(
                   key: ValueKey(job.id),
                   cover: SongCover(bytes: job.cover, title: job.name),
                   title: job.name,
-                  subtitle: job.status,
+                  subtitle: job.state == 'queued' && index > 0
+                      ? 'Waiting · $index in queue'
+                      : job.status,
                   onTap: () => openOwnerPage(
                     context,
                     SongDetailsPage(
@@ -112,7 +114,7 @@ class OwnerDownloadsPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               FilledButton.tonalIcon(
-                onPressed: session.canStartDownload
+                onPressed: session.canQueueDownload
                     ? () => _import(context)
                     : null,
                 icon: const Icon(Icons.file_open_outlined),

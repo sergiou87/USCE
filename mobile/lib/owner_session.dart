@@ -91,7 +91,7 @@ class OwnerSession extends ChangeNotifier {
 
   bool get downloadActive =>
       jobs.any((job) => job.active || job.state == 'refreshing');
-  bool get canStartDownload => canInstall && !installing && !downloadActive;
+  bool get canQueueDownload => canInstall && !installing;
 
   Future<void> restore() async {
     _timer = Timer.periodic(
