@@ -26,6 +26,7 @@
 #song-details::backdrop, #controller-dialog::backdrop { background: #0009; }
 .controller-panel { padding: 1.3rem; }
 .controller-panel > p { margin-top: .6rem; }
+.controller-panel button:not(.primary) { background: var(--background); }
 .controller-launcher { display: grid; place-items: center; min-height: 2.75rem; min-width: 2.75rem; padding: .45rem; }
 .controller-launcher svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .details-top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
