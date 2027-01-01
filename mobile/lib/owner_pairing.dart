@@ -52,7 +52,7 @@ class _OwnerPairingPageState extends State<OwnerPairingPage> {
   Widget build(BuildContext context) {
     final working = widget.session.working;
     return Scaffold(
-      appBar: AppBar(title: const RoomTitle('UltraStar')),
+      appBar: AppBar(title: const RoomTitle('UltraStar Owner')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

@@ -26,7 +26,7 @@ class UltraStarApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'UltraStar',
+    title: 'UltraStar Owner',
     debugShowCheckedModeBanner: false,
     theme: roomTheme(),
     home: OwnerPage(legacyFinder: (_) => const _Home()),
