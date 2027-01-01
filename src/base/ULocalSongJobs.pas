@@ -5,10 +5,15 @@ unit ULocalSongJobs;
 
 interface
 
-uses Classes, SysUtils, fpjson;
+uses Classes, SysUtils, Contnrs, fpjson;
 
 type
   TLocalSongJobs = class(TThread)
+  private
+    type TQueuedDownload = class
+      Id, Name, Cover: string;
+      Torrent: RawByteString;
+    end;
   private
     FLock: TRTLCriticalSection;
     FWake: PRTLEvent;
@@ -21,6 +26,12 @@ type
     FRefreshPending: Boolean;
     FLibraryMutation: Boolean;
     FJobStarted, FHelperAvailable: Boolean;
+    FWaiting: TObjectList;
+    FRecent: TJSONArray;
+    function Busy: Boolean;
+    function CurrentJob: TJSONObject;
+    procedure RememberCurrent;
+    procedure StartNextDownload;
     function ReserveJob(const Name: string; out Error: string): Boolean;
     procedure RunJob(const Torrent: RawByteString; const Chart, Revision: string);
     procedure SetState(const State, Name, Message: string; Progress: Integer);
@@ -53,6 +64,8 @@ begin
   inherited Create(True);
   InitCriticalSection(FLock);
   FWake := RTLEventCreate;
+  FWaiting := TObjectList.Create;
+  FRecent := TJSONArray.Create;
   FHelper := Helper;
   FHelperAvailable := (FHelper <> '') and FileExists(FHelper);
   FDestination := Destination;
@@ -64,6 +77,8 @@ destructor TLocalSongJobs.Destroy;
 begin
   RequestStop;
   WaitFor;
+  FWaiting.Free;
+  FRecent.Free;
   RTLEventDestroy(FWake);
   DoneCriticalSection(FLock);
   inherited;
@@ -85,14 +100,55 @@ begin
   Result := (Length(FRoots) <> 0) and FHelperAvailable;
 end;
 
+function TLocalSongJobs.Busy: Boolean;
+begin
+  Result := (FState = 'queued') or (FState = 'connecting') or
+    (FState = 'downloading') or (FState = 'installing') or (FState = 'cancelling') or
+    (FState = 'refreshing');
+end;
+
+function TLocalSongJobs.CurrentJob: TJSONObject;
+begin
+  Result := TJSONObject.Create(['id', FId, 'state', FState, 'name', FName,
+    'message', FMessage, 'progress', FProgress, 'kind', FKind, 'cover', FCover]);
+end;
+
+procedure TLocalSongJobs.RememberCurrent;
+begin
+  if FId = '' then Exit;
+  FRecent.Insert(0, CurrentJob);
+  if FRecent.Count > 20 then FRecent.Delete(FRecent.Count - 1);
+end;
+
+procedure TLocalSongJobs.StartNextDownload;
+var Job: TQueuedDownload;
+begin
+  // Caller owns FLock. A successful install owns the slot through refresh.
+  if Terminated or Busy or (FWaiting.Count = 0) then Exit;
+  RememberCurrent;
+  Job := TQueuedDownload(FWaiting[0]);
+  FId := Job.Id;
+  FState := 'queued';
+  FName := Job.Name;
+  FCover := Job.Cover;
+  FTorrent := Job.Torrent;
+  FKind := 'download';
+  FChart := '';
+  FRevision := '';
+  FMessage := '';
+  FProgress := 0;
+  FCancel := False;
+  FJobStarted := True;
+  FWaiting.Delete(0);
+  RTLEventSetEvent(FWake);
+end;
+
 function TLocalSongJobs.ReserveJob(const Name: string; out Error: string): Boolean;
 var
   Id: TGUID;
 begin
   Result := False;
-  if Terminated or (FState = 'queued') or (FState = 'connecting') or
-    (FState = 'downloading') or (FState = 'installing') or (FState = 'cancelling') or
-    (FState = 'refreshing') then
+  if Terminated or Busy then
   begin
     Error := 'download_busy';
     Exit;
@@ -102,6 +158,7 @@ begin
     Error := 'download_id_unavailable';
     Exit;
   end;
+  RememberCurrent;
   FId := Copy(GUIDToString(Id), 2, 36);
   FState := 'queued';
   FName := Name;
@@ -116,6 +173,7 @@ begin
 end;
 
 function TLocalSongJobs.Enqueue(const Torrent: RawByteString; out Error: string; const Name, Cover: string): Boolean;
+var Job: TQueuedDownload; Id: TGUID;
 begin
   Result := False;
   if not Available then
@@ -125,14 +183,25 @@ begin
   end;
   EnterCriticalSection(FLock);
   try
-    if not ReserveJob(Name, Error) then Exit;
-    FCover := Cover;
-    FTorrent := Torrent;
-    FChart := '';
-    FKind := 'download';
-    FJobStarted := True;
+    if Terminated then
+    begin
+      Error := 'download_busy';
+      Exit;
+    end;
+    if CreateGUID(Id) <> 0 then
+    begin
+      Error := 'download_id_unavailable';
+      Exit;
+    end;
+    Job := TQueuedDownload.Create;
+    Job.Id := Copy(GUIDToString(Id), 2, 36);
+    Job.Name := Name;
+    Job.Cover := Cover;
+    Job.Torrent := Torrent;
+    FWaiting.Add(Job);
+    StartNextDownload;
+    Error := '';
     Result := True;
-    RTLEventSetEvent(FWake);
   finally
     LeaveCriticalSection(FLock);
   end;
@@ -173,9 +242,16 @@ begin
 end;
 
 function TLocalSongJobs.Cancel(const Id: string): Boolean;
+var I: Integer;
 begin
   EnterCriticalSection(FLock);
   try
+    for I := 0 to FWaiting.Count - 1 do
+      if TQueuedDownload(FWaiting[I]).Id = Id then
+      begin
+        FWaiting.Delete(I);
+        Exit(True);
+      end;
     Result := (Id = FId) and (FId <> '') and ((FState = 'queued') or (FState = 'connecting') or
       (FState = 'downloading') or (FState = 'installing') or (FState = 'cancelling'));
     if Result then
@@ -187,6 +263,7 @@ begin
         FChart := '';
         FState := 'cancelled';
         FLibraryMutation := False;
+        StartNextDownload;
       end;
     end;
   finally
@@ -195,13 +272,19 @@ begin
 end;
 
 function TLocalSongJobs.Snapshot: TJSONArray;
+var I: Integer; Job: TQueuedDownload;
 begin
   Result := TJSONArray.Create;
   EnterCriticalSection(FLock);
   try
-    if FId <> '' then
-      Result.Add(TJSONObject.Create(['id', FId, 'state', FState, 'name', FName,
-        'message', FMessage, 'progress', FProgress, 'kind', FKind, 'cover', FCover]));
+    if FId <> '' then Result.Add(CurrentJob);
+    for I := 0 to FWaiting.Count - 1 do
+    begin
+      Job := TQueuedDownload(FWaiting[I]);
+      Result.Add(TJSONObject.Create(['id', Job.Id, 'state', 'queued', 'name', Job.Name,
+        'message', '', 'progress', 0, 'kind', 'download', 'cover', Job.Cover]));
+    end;
+    for I := 0 to FRecent.Count - 1 do Result.Add(FRecent[I].Clone);
   finally
     LeaveCriticalSection(FLock);
   end;
@@ -242,6 +325,7 @@ begin
         FState := 'done';
         FMessage := '';
       end;
+      StartNextDownload;
     end;
   finally
     LeaveCriticalSection(FLock);
@@ -257,6 +341,7 @@ begin
     FLibraryMutation := False;
     FState := 'error';
     FMessage := 'The file change succeeded, but the library refresh failed. Check the song folders and reload the library.';
+    StartNextDownload;
   finally
     LeaveCriticalSection(FLock);
   end;
@@ -282,6 +367,7 @@ begin
       FState := State;
       if (State = 'error') or (State = 'cancelled') then FLibraryMutation := False;
     end;
+    StartNextDownload;
   finally
     LeaveCriticalSection(FLock);
   end;
@@ -455,6 +541,7 @@ begin
         Chart := '';
         FState := 'cancelled';
         FLibraryMutation := False;
+        StartNextDownload;
       end
       else if (Torrent <> '') or (Chart <> '') then FState := 'connecting';
     finally

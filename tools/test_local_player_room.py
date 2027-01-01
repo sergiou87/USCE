@@ -268,8 +268,24 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert owner_call('download', b'install', player)[0] == 401
             assert owner_call('download', b'install', owner)[0] == 202
             assert download_state('refreshing')['progress'] == 100
+            status, data = owner_call('download', b'install', owner)
+            assert status == 202
+            first, waiting = data['jobs'][:2]
+            assert first['state'] == 'refreshing' and waiting['state'] == 'queued'
+            status, data = owner_call('download', b'cancel', owner)
+            assert status == 202
+            cancelled = data['jobs'][2]
+            assert cancelled['state'] == 'queued'
+            assert owner_call('cancelDownload', {'id': cancelled['id']}, owner)[0] == 200
+            status, data = owner_call('downloads', {}, owner)
+            assert status == 200 and data['queueSupported']
+            assert [job['id'] for job in data['jobs'][:2]] == [first['id'], waiting['id']]
+            assert all(job['id'] != cancelled['id'] for job in data['jobs'])
             assert game('refresh') == 'refreshed'
-            assert download_state('done')['name'] == 'Fixture'
+            assert download_state('refreshing')['id'] == waiting['id']
+            assert game('refresh') == 'refreshed'
+            assert download_state('done')['id'] == waiting['id']
+            assert owner_call('downloads', {}, owner)[1]['jobs'][1]['id'] == first['id']
             assert owner_call('download', b'cancel', owner)[0] == 202
             active = download_state('downloading')
             assert owner_call('cancelDownload', {'id': active['id']}, owner)[0] == 200
