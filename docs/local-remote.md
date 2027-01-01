@@ -70,8 +70,9 @@ session can survive a restart.
 The helper opens the official forum login page first, even for a status check
 or search. It only opens **Canciones**
 after confirming a signed-in session. If the site requires browser verification
-on Windows, complete it in the UltraStar España window on the computer. If the
-check times out on Windows, the verification window stays open so the owner
+on Windows, complete it in the UltraStar España window on the computer. The
+window can follow redirects and open pop-ups on other domains. If the check
+times out on Windows, the verification window stays open so the owner
 can finish the check and retry from the app. In **Songs → UltraStar España**, the owner
 can search by title or artist and page through results. An install sends only a
 catalog result ID to USCE. The helper retrieves the torrent in its signed-in

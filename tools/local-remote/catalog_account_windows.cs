@@ -88,8 +88,6 @@ sealed class CatalogAccount : Form
         web.Settings.IsPasswordAutosaveEnabled = false;
         web.Settings.IsGeneralAutofillEnabled = false;
         web.Settings.IsWebMessageEnabled = false;
-        web.NavigationStarting += (_, args) => { args.Cancel = Official(args.Uri) == null; };
-        web.NewWindowRequested += (_, args) => { args.Handled = true; };
         web.DownloadStarting += (_, args) => { args.Cancel = true; };
         web.PermissionRequested += (_, args) => { args.State = CoreWebView2PermissionState.Deny; };
     }
@@ -115,7 +113,6 @@ sealed class CatalogAccount : Form
     Task<bool> Open(string address)
     {
         return Navigate(() => {
-            if (Official(address) == null) return Task.FromResult(false);
             web.Navigate(address);
             return Task.FromResult(true);
         });
@@ -126,7 +123,10 @@ sealed class CatalogAccount : Form
         if (Official(web.Source) == null) throw new InvalidOperationException();
         var args = json.Serialize(arguments);
         var result = json.Deserialize<Dictionary<string, object>>(await web.CallDevToolsProtocolMethodAsync(
-            "Runtime.evaluate", json.Serialize(new { expression = scripts + "." + method + "(..." + args + ")",
+            "Runtime.evaluate", json.Serialize(new {
+                expression = "(location.origin === 'https://ultrastar-es.org' || " +
+                    "location.origin === 'https://www.ultrastar-es.org') ? " +
+                    scripts + "." + method + "(..." + args + ") : undefined",
                 returnByValue = true, awaitPromise = true })));
         object value;
         if (result.ContainsKey("exceptionDetails") ||
@@ -147,9 +147,17 @@ sealed class CatalogAccount : Form
         return obj.TryGetValue(key, out value) && Equals(value, true);
     }
 
+    async Task<Dictionary<string, object>> InspectCurrentPage()
+    {
+        // Redirects can leave the catalog site. Show the page for manual completion.
+        if (Official(web.Source) == null)
+            return new Dictionary<string, object> { { "verification", true } };
+        return (Dictionary<string, object>)await Evaluate("inspect");
+    }
+
     async Task<Dictionary<string, object>> Inspect()
     {
-        var page = (Dictionary<string, object>)await Evaluate("inspect");
+        var page = await InspectCurrentPage();
         pendingVerification = Flag(page, "verification");
         if (!pendingVerification) return page;
         showingVerification = true;
@@ -161,7 +169,7 @@ sealed class CatalogAccount : Form
             while (Flag(page, "verification") && requestTime.ElapsedMilliseconds < 24000)
             {
                 await Task.Delay(500);
-                try { page = (Dictionary<string, object>)await Evaluate("inspect"); }
+                try { page = await InspectCurrentPage(); }
                 catch (InvalidOperationException) { /* The site may be navigating. */ }
             }
             pendingVerification = Flag(page, "verification");
