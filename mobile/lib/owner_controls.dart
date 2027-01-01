@@ -1,21 +1,141 @@
+import 'dart:async';
+import 'dart:ui' show FlutterView;
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'owner_actions.dart';
 import 'owner_api.dart';
 import 'owner_session.dart';
 import 'room_theme.dart';
 
-class OwnerControlsPage extends StatefulWidget {
-  const OwnerControlsPage({super.key, required this.session});
+class OwnerControllerButton extends StatefulWidget {
+  const OwnerControllerButton({
+    super.key,
+    required this.session,
+    required this.navigator,
+  });
+
+  final OwnerSession session;
+  final GlobalKey<NavigatorState> navigator;
+
+  @override
+  State<OwnerControllerButton> createState() => _OwnerControllerButtonState();
+}
+
+class _OwnerControllerButtonState extends State<OwnerControllerButton>
+    with WidgetsBindingObserver {
+  bool _opening = false;
+  FlutterView? _viewWithKeyboard;
+  Completer<void>? _keyboardHidden;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    final hidden = _keyboardHidden;
+    if (hidden != null &&
+        !hidden.isCompleted &&
+        _viewWithKeyboard?.viewInsets.bottom == 0) {
+      hidden.complete();
+    }
+  }
+
+  Future<void> _open() async {
+    final navigator = widget.navigator.currentState;
+    if (_opening || navigator == null) return;
+    _opening = true;
+    try {
+      final view = View.of(context);
+      FocusManager.instance.primaryFocus?.unfocus();
+      if (view.viewInsets.bottom > 0) {
+        _viewWithKeyboard = view;
+        final hidden = _keyboardHidden = Completer<void>();
+        await hidden.future.timeout(
+          const Duration(seconds: 1),
+          onTimeout: () {},
+        );
+        _keyboardHidden = null;
+        _viewWithKeyboard = null;
+      }
+      if (!mounted || !navigator.mounted || widget.session.api == null) return;
+      final session = widget.session;
+      await showDialog<void>(
+        context: navigator.context,
+        builder: (context) => Dialog(
+          child: SizedBox(
+            width: 520,
+            height: 570,
+            child: ListenableBuilder(
+              listenable: session,
+              builder: (context, _) => Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 4, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Game controller',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Music volume',
+                          onPressed: session.working || session.api == null
+                              ? null
+                              : () => changeVolume(context, session),
+                          icon: const Icon(Icons.volume_up_outlined),
+                        ),
+                        IconButton(
+                          tooltip: 'Close game controller',
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(child: _OwnerControls(session: session)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: _open,
+    icon: const Icon(Icons.gamepad_outlined),
+    label: const Text('Game controller'),
+  );
+}
+
+class _OwnerControls extends StatefulWidget {
+  const _OwnerControls({required this.session});
 
   final OwnerSession session;
 
   @override
-  State<OwnerControlsPage> createState() => _OwnerControlsPageState();
+  State<_OwnerControls> createState() => _OwnerControlsState();
 }
 
-class _OwnerControlsPageState extends State<OwnerControlsPage> {
+class _OwnerControlsState extends State<_OwnerControls> {
   bool _sending = false;
   bool _failed = false;
   String _status = 'Ready';
@@ -78,7 +198,9 @@ class _OwnerControlsPageState extends State<OwnerControlsPage> {
                 borderRadius: BorderRadius.circular(20),
               ),
             ),
-            onPressed: () => _send(label, command),
+            onPressed: widget.session.api == null
+                ? null
+                : () => _send(label, command),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Column(

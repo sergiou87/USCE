@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'owner_actions.dart';
-import 'owner_controls.dart';
 import 'owner_downloads.dart';
 import 'owner_pairing.dart';
 import 'owner_queue.dart';
@@ -18,8 +17,7 @@ import 'room_widgets.dart';
 enum OwnerTab {
   songs('Songs', Icons.music_note_outlined),
   requests('Requests', Icons.inbox_outlined),
-  queue('Queue', Icons.queue_music_rounded),
-  remote('Remote', Icons.gamepad_outlined);
+  queue('Queue', Icons.queue_music_rounded);
 
   const OwnerTab(this.label, this.icon);
 
@@ -28,8 +26,13 @@ enum OwnerTab {
 }
 
 class OwnerPage extends StatefulWidget {
-  const OwnerPage({super.key, required this.legacyFinder});
+  const OwnerPage({
+    super.key,
+    required this.session,
+    required this.legacyFinder,
+  });
 
+  final OwnerSession session;
   final WidgetBuilder legacyFinder;
 
   @override
@@ -40,7 +43,7 @@ class _OwnerPageState extends State<OwnerPage> {
   // The queue holds the owner's main task: starting the next song.
   static const _home = OwnerTab.queue;
 
-  final _session = OwnerSession();
+  OwnerSession get _session => widget.session;
   final _installedScroll = ScrollController();
   final _espanaScroll = ScrollController();
   final _requestsScroll = ScrollController();
@@ -49,14 +52,7 @@ class _OwnerPageState extends State<OwnerPage> {
   SongSource _source = SongSource.installed;
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(_session.restore());
-  }
-
-  @override
   void dispose() {
-    _session.dispose();
     _installedScroll.dispose();
     _espanaScroll.dispose();
     _requestsScroll.dispose();
@@ -64,12 +60,11 @@ class _OwnerPageState extends State<OwnerPage> {
     super.dispose();
   }
 
-  ScrollController? get _scroll => switch (_tab) {
+  ScrollController get _scroll => switch (_tab) {
     OwnerTab.songs =>
       _source == SongSource.installed ? _installedScroll : _espanaScroll,
     OwnerTab.requests => _requestsScroll,
     OwnerTab.queue => _queueScroll,
-    OwnerTab.remote => null,
   };
 
   void _select(OwnerTab tab) {
@@ -79,7 +74,7 @@ class _OwnerPageState extends State<OwnerPage> {
       return;
     }
     final scroll = _scroll;
-    if (scroll == null || !scroll.hasClients) return;
+    if (!scroll.hasClients) return;
     unawaited(
       scroll.animateTo(
         0,
@@ -124,13 +119,6 @@ class _OwnerPageState extends State<OwnerPage> {
           ? null
           : () => invitePlayers(context, _session),
       icon: const Icon(Icons.qr_code_rounded),
-    ),
-    OwnerTab.remote => IconButton(
-      tooltip: 'Music volume',
-      onPressed: _session.working
-          ? null
-          : () => changeVolume(context, _session),
-      icon: const Icon(Icons.volume_up_outlined),
     ),
   };
 
@@ -185,11 +173,9 @@ class _OwnerPageState extends State<OwnerPage> {
           controller: _queueScroll,
           onSelect: _select,
         ),
-        OwnerControlsPage(session: _session),
       ],
     );
-    // The remote reports connection problems without moving its buttons.
-    final notice = _tab == OwnerTab.remote ? null : _session.connectionError;
+    final notice = _session.connectionError;
     final page = Scaffold(
       appBar: AppBar(
         title: RoomTitle(_tab.label),
@@ -257,10 +243,7 @@ class _OwnerPageState extends State<OwnerPage> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _select(_home);
       },
-      child: PrimaryScrollController(
-        controller: _scroll ?? _queueScroll,
-        child: page,
-      ),
+      child: PrimaryScrollController(controller: _scroll, child: page),
     );
   }
 

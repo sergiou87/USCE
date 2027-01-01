@@ -10,7 +10,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nsd/nsd.dart' show Service;
 
+import 'owner_controls.dart';
 import 'owner_page.dart';
+import 'owner_session.dart';
 import 'room_theme.dart';
 import 'room_widgets.dart';
 import 'server.dart';
@@ -21,15 +23,68 @@ import 'song_thumbnail.dart';
 
 void main() => runApp(const UltraStarApp());
 
-class UltraStarApp extends StatelessWidget {
+class UltraStarApp extends StatefulWidget {
   const UltraStarApp({super.key});
+
+  @override
+  State<UltraStarApp> createState() => _UltraStarAppState();
+}
+
+class _UltraStarAppState extends State<UltraStarApp> {
+  final _session = OwnerSession();
+  final _navigator = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_session.restore());
+  }
+
+  @override
+  void dispose() {
+    _session.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'UltraStar Owner',
     debugShowCheckedModeBanner: false,
     theme: roomTheme(),
-    home: OwnerPage(legacyFinder: (_) => const _Home()),
+    navigatorKey: _navigator,
+    home: OwnerPage(session: _session, legacyFinder: (_) => const _Home()),
+    builder: (context, navigator) => ListenableBuilder(
+      listenable: _session,
+      child: navigator,
+      builder: (context, navigator) {
+        final paired = _session.api != null;
+        return Column(
+          children: [
+            if (paired)
+              Material(
+                color: roomSurface,
+                child: SafeArea(
+                  bottom: false,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: OwnerControllerButton(
+                      session: _session,
+                      navigator: _navigator,
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: paired,
+                child: navigator!,
+              ),
+            ),
+          ],
+        );
+      },
+    ),
   );
 }
 
