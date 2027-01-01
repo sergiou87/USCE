@@ -72,14 +72,12 @@ class OwnerDownloadsPage extends StatelessWidget {
                   title: 'No recent downloads',
                   hint: 'Songs you install or move to trash appear here.',
                 ),
-              for (final (index, job) in session.jobs.indexed)
+              for (final job in session.jobs)
                 SongRow(
                   key: ValueKey(job.id),
                   cover: SongCover(bytes: job.cover, title: job.name),
                   title: job.name,
-                  subtitle: job.state == 'queued' && index > 0
-                      ? 'Waiting · $index in queue'
-                      : job.status,
+                  subtitle: job.status,
                   onTap: () => openOwnerPage(
                     context,
                     SongDetailsPage(

@@ -66,8 +66,9 @@ begin
     WriteLn('{"state":"done","progress":100}');
     Halt(0);
   end;
-  if (ParamCount <> 6) or (ParamStr(1) <> '--folder') or not DirectoryExists(ParamStr(2)) or
-    (ParamStr(3) <> '--torrent') or (ParamStr(5) <> '--cancel') then Halt(1);
+  if (ParamCount <> 8) or (ParamStr(1) <> '--folder') or not DirectoryExists(ParamStr(2)) or
+    (ParamStr(3) <> '--torrent') or (ParamStr(5) <> '--install-permit') or
+    (ParamStr(7) <> '--cancel') then Halt(1);
   Upload := TStringList.Create;
   try
     Upload.LoadFromFile(ParamStr(4));
@@ -75,11 +76,22 @@ begin
     WriteLn('{"state":"downloading","progress":25,"name":"Fixture"}');
     Flush(Output);
     if (Upload[0] = 'install') or (Upload[0] = 'd1:ab1:ce') then
-      WriteLn('{"state":"done","progress":100}')
+    begin
+      WriteLn('{"state":"waiting_to_install","progress":100}');
+      Flush(Output);
+      Deadline := GetTickCount64 + 8000;
+      while not FileExists(ParamStr(6)) and not FileExists(ParamStr(8)) do
+      begin
+        if GetTickCount64 >= Deadline then Halt(1);
+        Sleep(10);
+      end;
+      if FileExists(ParamStr(8)) then WriteLn('{"state":"cancelled"}')
+      else WriteLn('{"state":"done","progress":100}');
+    end
     else if Upload[0] = 'cancel' then
     begin
-      Deadline := GetTickCount64 + 4000;
-      while not FileExists(ParamStr(6)) do
+      Deadline := GetTickCount64 + 12000;
+      while not FileExists(ParamStr(8)) do
       begin
         if GetTickCount64 >= Deadline then Halt(1);
         Sleep(10);

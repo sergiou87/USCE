@@ -22,6 +22,29 @@ MEDIA = AUDIO | {'.txt', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.mp4', '.avi
                  '.mpg', '.mpeg', '.mkv', '.webm', '.mov', '.wmv', '.m4v'}
 STAGING_DIRECTORY = '.ultrastar-staging'
 TRASH_DIRECTORY = '.ultrastar-trash'
+# https://github.com/ngosang/trackerslist/blob/master/trackers_best.txt (2027-01-01)
+PUBLIC_TRACKERS = (
+    'udp://open.stealth.si:80/announce',
+    'udp://tracker.opentrackr.org:1337/announce',
+    'udp://tracker.torrent.eu.org:451/announce',
+    'udp://open.demonii.com:1337/announce',
+    'udp://open.tracker.cl:1337/announce',
+    'udp://exodus.desync.com:6969/announce',
+    'http://tracker.qu.ax:6969/announce',
+    'udp://tracker.theoks.net:6969/announce',
+    'udp://tracker-udp.gbitt.info:80/announce',
+    'udp://tracker.startwork.cv:1337/announce',
+    'udp://tracker.bittor.pw:1337/announce',
+    'udp://tracker.corpscorp.online:80/announce',
+    'http://tracker.dler.org:6969/announce',
+    'http://tracker.dler.com:6969/announce',
+    'http://tracker2.dler.org:80/announce',
+    'udp://explodie.org:6969/announce',
+    'https://tracker.aburaya.live:443/announce',
+    'https://track3r.site:443/announce',
+    'https://t1.hloli.org:443/announce',
+    'http://tracker.edkj.club:6969/announce',
+)
 
 
 class JobFailed(Exception):
@@ -85,7 +108,8 @@ def read_torrent(lt, torrent):
 
 def transfer(lt, params, temporary, stop, name, *, session=None, connect_peer=None):
     settings = {'enable_upnp': False, 'enable_natpmp': False, 'enable_lsd': False,
-                'ssrf_mitigation': True, 'no_connect_privileged_ports': True}
+                'ssrf_mitigation': True, 'no_connect_privileged_ports': True,
+                'listen_interfaces': '0.0.0.0:0,[::]:0', 'announce_to_all_tiers': True}
     if session is None:
         session = lt.session(settings)
     params.save_path = str(temporary)
@@ -111,6 +135,23 @@ def transfer(lt, params, temporary, stop, name, *, session=None, connect_peer=No
             sleep(.5)
     finally:
         session.remove_torrent(handle)
+
+
+def add_public_trackers(params):
+    if params.ti.priv():
+        return
+    trackers = list(params.trackers)
+    original = set(trackers)
+    tracker_tiers = list(params.tracker_tiers)
+    tracker_tiers.extend([0] * (len(trackers) - len(tracker_tiers)))
+    # Use a separate tier so the original trackers remain intact.
+    tier = max(tracker_tiers, default=-1) + 1
+    for url in PUBLIC_TRACKERS:
+        if url not in original:
+            trackers.append(url)
+            tracker_tiers.append(tier)
+    params.trackers = trackers
+    params.tracker_tiers = tracker_tiers
 
 
 def private_directory(root, name):
@@ -181,7 +222,12 @@ def handle_download(args):
         raise JobFailed('The torrent name is not a single song folder.')
     with tempfile.TemporaryDirectory(prefix='transfer-', dir=args.torrent.parent) as temporary:
         source = Path(temporary).resolve()
+        add_public_trackers(params)
         transfer(lt, params, source, stop, name)
+        report('waiting_to_install', 100, name=name)
+        while not args.install_permit.exists():
+            stop()
+            sleep(.05)
         report('installing', 100, name=name)
         install(source, folder, name, paths, stop)
     report('done', 100, name=name)
@@ -191,6 +237,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--folder', type=Path)
     parser.add_argument('--torrent', type=Path)
+    parser.add_argument('--install-permit', type=Path)
     parser.add_argument('--trash', type=Path)
     parser.add_argument('--revision')
     parser.add_argument('--root', action='append', type=Path, default=[])
@@ -214,7 +261,7 @@ def main():
             move_to_trash(args.trash, args.revision, args.root, MEDIA - {'.txt'},
                           private_directory, rename_exclusive, stop)
             report('done', 100, name=args.trash.stem)
-        elif args.folder and args.torrent:
+        elif args.folder and args.torrent and args.install_permit:
             handle_download(args)
         else:
             raise JobFailed('The song helper received an incomplete job.')

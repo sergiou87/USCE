@@ -232,12 +232,13 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert owner not in state.read_text(encoding='utf-8')
             assert call('request', {'catalogKey': 'first'}, player)[0] == 200
 
-            def download_state(expected):
+            def download_state(expected, job_id=None):
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     status, data = owner_call('downloads', {}, owner)
                     assert status == 200 and data['available']
-                    job = data['jobs'][0]
+                    job = data['jobs'][0] if job_id is None else next(
+                        item for item in data['jobs'] if item['id'] == job_id)
                     if job['state'] == expected:
                         return job
                     if job['state'] == 'error':
@@ -268,30 +269,38 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert download_state('done')['name'] == 'Fixture'
 
             assert owner_call('download', b'install', player)[0] == 401
-            assert owner_call('download', b'install', owner)[0] == 202
-            assert download_state('refreshing')['progress'] == 100
-            status, data = owner_call('download', b'install', owner)
-            assert status == 202
-            first, waiting = data['jobs'][:2]
-            assert first['state'] == 'refreshing' and waiting['state'] == 'queued'
+            for _ in range(5):
+                assert owner_call('download', b'cancel', owner)[0] == 202
+            active = [job['id'] for job in owner_call('downloads', {}, owner)[1]['jobs'][:5]]
+            assert len(set(active)) == 5
+            for job_id in active:
+                download_state('downloading', job_id)
+
             status, data = owner_call('download', b'cancel', owner)
             assert status == 202
-            cancelled = data['jobs'][2]
-            assert cancelled['state'] == 'queued'
-            assert owner_call('cancelDownload', {'id': cancelled['id']}, owner)[0] == 200
-            status, data = owner_call('downloads', {}, owner)
-            assert status == 200
-            assert [job['id'] for job in data['jobs'][:2]] == [first['id'], waiting['id']]
-            assert all(job['id'] != cancelled['id'] for job in data['jobs'])
+            queued = data['jobs'][5]
+            assert queued['state'] == 'queued'
+            assert owner_call('cancelDownload', {'id': queued['id']}, owner)[0] == 200
+            assert all(job['id'] != queued['id'] for job in owner_call('downloads', {}, owner)[1]['jobs'])
+
+            assert owner_call('download', b'install', owner)[0] == 202
+            first = owner_call('downloads', {}, owner)[1]['jobs'][5]['id']
+            assert owner_call('cancelDownload', {'id': active[0]}, owner)[0] == 200
+            download_state('cancelled', active[0])
+            assert download_state('refreshing', first)['progress'] == 100
+            status, data = owner_call('download', b'install', owner)
+            assert status == 202
+            waiting = data['jobs'][5]['id']
+            download_state('waiting_to_install', waiting)
+            download_state('refreshing', first)
+            for job_id in active[1:]:
+                assert owner_call('cancelDownload', {'id': job_id}, owner)[0] == 200
+                download_state('cancelled', job_id)
             assert game('refresh') == 'refreshed'
-            assert download_state('refreshing')['id'] == waiting['id']
+            download_state('refreshing', waiting)
             assert game('refresh') == 'refreshed'
-            assert download_state('done')['id'] == waiting['id']
-            assert owner_call('downloads', {}, owner)[1]['jobs'][1]['id'] == first['id']
-            assert owner_call('download', b'cancel', owner)[0] == 202
-            active = download_state('downloading')
-            assert owner_call('cancelDownload', {'id': active['id']}, owner)[0] == 200
-            assert download_state('cancelled')['id'] == active['id']
+            download_state('done', waiting)
+            download_state('done', first)
             private_song = owner_call('library', {}, owner)[1]['songs'][0]
             assert private_song['revision'] == 'a' * 40
             assert owner_call('trash', private_song, player)[0] == 401

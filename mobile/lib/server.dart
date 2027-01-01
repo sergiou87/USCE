@@ -87,6 +87,7 @@ class DownloadJob {
     'queued',
     'connecting',
     'downloading',
+    'waiting_to_install',
     'installing',
   }.contains(state);
   bool get active => canCancel || state == 'cancelling';
@@ -95,6 +96,7 @@ class DownloadJob {
     'queued' => 'Queued',
     'connecting' => 'Opening torrent',
     'downloading' => 'Downloading · $progress%',
+    'waiting_to_install' => 'Download complete · Waiting to install',
     'installing' => 'Installing',
     'cancelling' => 'Cancelling',
     'cancelled' => 'Cancelled',

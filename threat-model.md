@@ -67,8 +67,9 @@ revocable bearer. Multicast announcements are address hints, not authority.
 
 Network callbacks do not access game objects. USCE revalidates queued owner
 commands against the active screen and current catalog. Song helpers run as
-the game user, handle one job at a time, and receive only configured filesystem
-roots and game-resolved chart paths. Installation stages files outside the
-catalog and publishes without overwrite; deletion checks the chart revision
+the game user, run up to five transfers in parallel, and receive only configured
+filesystem roots and game-resolved chart paths. Installation stages files outside the
+catalog and publishes without overwrite. Installation and deletion serialize
+through the library refresh. Deletion checks the chart revision
 and preserves media when it cannot prove it is unshared. See
 [Local Remote](docs/local-remote.md) for setup and recovery.
