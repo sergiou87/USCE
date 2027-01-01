@@ -8,6 +8,8 @@ const loadMore = find('load-more');
 const previous = find('previous');
 const views = document.querySelectorAll('nav button');
 const fields = document.querySelectorAll('#espana-fields button');
+const controller = find('controller-dialog');
+const controllerButtons = document.querySelectorAll('[data-open-controller]');
 const storageKey = 'usce-player-token';
 let token = sessionStorage.getItem(storageKey) || '';
 let snapshotId = '';
@@ -25,6 +27,7 @@ let gameScreen;
 let detailedSong;
 let detailsSending = false;
 let remoteSending = false;
+let controllerOpener;
 let source = 'installed';
 let espanaPage = 1;
 let espanaQuery = '';
@@ -370,14 +373,32 @@ function showGuest(value) {
   find('guest-id').hidden = !guest?.id;
   find('guest-id').textContent = guest?.id ? `Guest ${guest.id}` : '';
   const remote = !!(guest?.controller || guest?.random);
-  find('remote-tab').hidden = !remote;
+  for (const button of controllerButtons) button.hidden = !remote;
   find('guest-controller').hidden = !guest?.controller;
   find('guest-controller').querySelector('[data-command="continuous.skip"]').hidden = !guest?.playSong;
   find('guest-random').hidden = !guest?.random;
   find('guest-random').title = 'Show a random song in the song selector';
-  if (!remote && view === 'remote') openView('songs');
+  if (!remote && controller.open) controller.close();
   updateSongStates();
 }
+
+for (const button of controllerButtons) {
+  button.onclick = () => {
+    if (controller.open) return;
+    document.activeElement?.blur();
+    controllerOpener = button;
+    controller.showModal();
+  };
+}
+find('close-controller').onclick = () => controller.close();
+controller.onclick = event => {
+  if (event.target === controller) controller.close();
+};
+controller.onclose = () => {
+  if (!controller.open && controllerOpener && !controllerOpener.hidden) {
+    controllerOpener.focus({ preventScroll: true });
+  }
+};
 
 async function guestCommand(route, args) {
   const session = token;

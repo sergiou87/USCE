@@ -30,8 +30,10 @@ to use the preview action, and **Play installed songs** to play directly.
 The player room and the owner app share the same three screens: **Songs** to
 find a song, **Requests** for songs waiting for approval, and **Queue** for what
 plays next. Players land on **Songs**. The owner lands on **Queue**, where the
-main button starts the next song, and also has a **Remote** screen with the
-D-pad and playback keys. The browser's Back button returns players to **Songs**;
+main button starts the next song. The top-bar **Game controller** opens the D-pad
+and playback keys over the current screen, including in the guest room when
+the host has enabled guest controls. Close it to return to what you were doing.
+The browser's Back button returns players to **Songs**;
 Android's Back button returns the owner to **Queue**.
 
 Guests can switch **Songs** from **Installed** to **UltraStar España** when the

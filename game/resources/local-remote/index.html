@@ -31,6 +31,7 @@
     <symbol id="icon-songs" viewBox="0 0 24 24"><path d="M9 18V5l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="15" r="3"/></symbol>
     <symbol id="icon-requests" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5q1 3 4 3t4-3h5"/></symbol>
     <symbol id="icon-queue" viewBox="0 0 24 24"><path d="M3 6h12M3 11h12M3 16h6"/><circle cx="15" cy="18" r="2.6"/><path d="M17.6 18V9.5l3.9-1"/></symbol>
+    <symbol id="icon-controller" viewBox="0 0 24 24"><path d="M8 9h8l4 4v5h-4l-3-3h-2l-3 3H4v-5zM8 12v4m-2-2h4m6-1v.1m2 1.9v.1"/></symbol>
   </svg>
   <main>
     <header>
@@ -41,8 +42,13 @@
         </svg>
         <span id="title">UltraStar</span>
       </h1>
+      <div class="room-status">
         <span id="connection" hidden></span>
         <span id="guest-id" hidden></span>
+        <button class="controller-launcher" type="button" data-open-controller aria-label="Game controller" aria-controls="controller-dialog" aria-haspopup="dialog" hidden>
+          <svg aria-hidden="true"><use href="#icon-controller"/></svg>
+        </button>
+      </div>
     </header>
     <form id="join">
       <div class="stage">
@@ -66,9 +72,6 @@
         </button>
         <button type="button" data-view="queue" aria-controls="view-queue">
           <svg aria-hidden="true"><use href="#icon-queue"/></svg>Queue <span id="queue-count"></span>
-        </button>
-        <button id="remote-tab" type="button" data-view="remote" aria-controls="view-remote" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9h8l4 4v5h-4l-3-3h-2l-3 3H4v-5zM8 12v4m-2-2h4m6-1v.1m2 1.9v.1"/></svg>Remote
         </button>
       </nav>
       <section id="view-songs" aria-label="Songs">
@@ -111,7 +114,13 @@
         <h2 id="up-next">Up next</h2>
         <ol id="queue"></ol>
       </section>
-      <section id="view-remote" aria-label="Remote" hidden>
+    </div>
+    <dialog id="controller-dialog" aria-labelledby="controller-title">
+      <div class="controller-panel">
+        <div class="details-top">
+          <h2 id="controller-title">Game controller</h2>
+          <button id="close-controller" type="button" autofocus>Close</button>
+        </div>
         <p id="remote-status" role="status">Use the remote on the UltraStar screen.</p>
         <div id="guest-controller" class="guest-controller" hidden>
           <span></span><button type="button" data-command="menu.up">Up</button><span></span>
@@ -125,10 +134,18 @@
           <button type="button" data-command="continuous.skip">Skip</button>
         </div>
         <button id="guest-random" type="button" data-command="song.random" hidden>Random song</button>
-      </section>
-    </div>
+      </div>
+    </dialog>
     <dialog id="song-details" aria-labelledby="song-details-title">
-      <div class="details-top"><h2>Song details</h2><button id="close-song-details" type="button">Close</button></div>
+      <div class="details-top">
+        <h2>Song details</h2>
+        <div class="room-status">
+          <button class="controller-launcher" type="button" data-open-controller aria-label="Game controller" aria-controls="controller-dialog" aria-haspopup="dialog" hidden>
+            <svg aria-hidden="true"><use href="#icon-controller"/></svg>
+          </button>
+          <button id="close-song-details" type="button" autofocus>Close</button>
+        </div>
+      </div>
       <div id="song-details-cover"></div>
       <p id="song-details-source" class="eyebrow"></p>
       <h2 id="song-details-title"></h2>
