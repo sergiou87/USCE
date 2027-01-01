@@ -6,15 +6,22 @@
   },
 
   openSearchResult() {
+    // Google may show a consent dialog over the results. Let the user answer it.
+    if ([...document.querySelectorAll('dialog[open], [aria-modal=true]')].some(dialog =>
+      dialog.getClientRects().length && getComputedStyle(dialog).visibility === 'visible')) return false;
     for (const link of document.querySelectorAll('#search a[href]')) {
       if (!link.querySelector('h3') || link.closest('#tads, #tadsb, [data-text-ad]')) continue;
       let url = new URL(link.href);
-      if (url.origin === location.origin && url.pathname === '/url') {
-        const target = URL.parse(url.searchParams.get('url') || url.searchParams.get('q') || '');
-        if (!target) continue;
-        url = target;
+      if (url.origin === location.origin) {
+        if (url.pathname === '/url') {
+          url = URL.parse(url.searchParams.get('url') || url.searchParams.get('q') || '');
+        } else if (url.pathname === '/goto') {
+          // This Google redirect uses an opaque URL; match the displayed homepage.
+          url = URL.parse(link.querySelector('cite')?.textContent.trim() || '');
+          if (url?.pathname !== '/') continue;
+        }
       }
-      if ((url.origin !== 'https://ultrastar-es.org' && url.origin !== 'https://www.ultrastar-es.org') ||
+      if (!url || (url.origin !== 'https://ultrastar-es.org' && url.origin !== 'https://www.ultrastar-es.org') ||
           url.username || url.password) continue;
       link.target = '_self';
       link.click();

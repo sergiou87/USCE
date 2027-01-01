@@ -68,7 +68,8 @@ credentials** to remove them from the phone.
 USCE selects the site's **Remember me** option when available so the browser
 session can survive a restart.
 On Windows, the helper starts by searching Google for **UltraStar España** and
-opening the official result. It waits for the landing page to clear browser
+opening the official result. If Google shows a consent prompt, answer it in the
+verification window. The helper waits for the landing page to clear browser
 verification before opening the forum login page, even for a status check or
 search. On macOS, the helper starts at the forum login page. Both only open
 **Canciones** after confirming a signed-in session. If the site requires browser
