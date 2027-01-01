@@ -28,11 +28,6 @@ class OwnerQueuePage extends StatelessWidget {
         label: 'Now playing',
         title: playing.title,
         detail: playing.artist,
-        action: FilledButton.icon(
-          onPressed: () => onSelect(OwnerTab.remote),
-          icon: const Icon(Icons.gamepad_outlined),
-          label: const Text('Open remote'),
-        ),
       );
     }
     if (next != null) {
