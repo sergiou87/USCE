@@ -146,7 +146,14 @@ final class AccountBrowser: NSObject, NSApplicationDelegate, WKNavigationDelegat
             let query = request.query ?? ""
             url.queryItems = [URLQueryItem(name: "pagina", value: String(request.page ?? 1))]
             if !query.isEmpty {
-                url.queryItems?.append(URLQueryItem(name: request.field == "artist" ? "artista" : "cancion", value: query))
+                let field: String
+                switch request.field {
+                case "artist": field = "artista"
+                case "all": field = "busqueda"
+                default: field = "cancion"
+                }
+                url.queryItems?.append(URLQueryItem(name: field, value: query))
+                url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
             }
             view.load(URLRequest(url: url.url!))
         } else if request.action == "install" {

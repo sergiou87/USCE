@@ -35,7 +35,7 @@ class OwnerEspanaCatalog extends StatefulWidget {
 
 class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
   List<EspanaSong> _songs = [];
-  String _field = 'title';
+  String _field = 'all';
   String? _query;
   Object? _error;
   int _page = 1;
@@ -157,7 +157,9 @@ class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
       const SizedBox(height: 12),
       SongSearchField(
         controller: widget.search,
-        label: 'Search by $_field',
+        label: _field == 'all'
+            ? 'Search by title, artist or comment'
+            : 'Search by $_field',
         enabled: !_loading,
         onSubmitted: (_) => _load(1, newQuery: true),
       ),
@@ -167,6 +169,7 @@ class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
         segments: const [
           ButtonSegment(value: 'title', label: Text('Title')),
           ButtonSegment(value: 'artist', label: Text('Artist')),
+          ButtonSegment(value: 'all', label: Text('All fields')),
         ],
         selected: {_field},
         onSelectionChanged: _loading
@@ -198,7 +201,7 @@ class _OwnerEspanaCatalogState extends State<OwnerEspanaCatalog> {
         const RoomEmpty(
           icon: Icons.search_off_rounded,
           title: 'No songs found',
-          hint: 'Try a different title or artist.',
+          hint: 'Try a different search term or search mode.',
         ),
       for (final (index, song) in _songs.indexed)
         SongRow(

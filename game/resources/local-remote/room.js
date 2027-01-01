@@ -28,7 +28,7 @@ let remoteSending = false;
 let source = 'installed';
 let espanaPage = 1;
 let espanaQuery = '';
-let espanaField = 'title';
+let espanaField = 'all';
 let retry = null;
 let invitation = invitedRoom();
 // An empty entry records that the song has no cover to show.
@@ -478,7 +478,8 @@ function selectedField() {
 }
 
 function labelSearch() {
-  const label = `Search by ${source === 'installed' ? 'title or artist' : selectedField()}`;
+  const field = source === 'installed' ? 'title or artist' : selectedField();
+  const label = `Search by ${field === 'all' ? 'title, artist or comment' : field}`;
   find('search').placeholder = label;
   find('search').setAttribute('aria-label', label);
 }
@@ -523,7 +524,7 @@ async function loadEspana(page, newQuery = false) {
       find('songs').append(entry);
     }
     find('results').textContent = data.songs.length ? `Page ${espanaPage}` : '';
-    if (!data.songs.length) find('songs').append(emptyState('No songs found', 'Try a different title or artist.'));
+    if (!data.songs.length) find('songs').append(emptyState('No songs found', 'Try a different search term or search mode.'));
     retry = null;
     previous.hidden = espanaPage <= 1;
     loadMore.textContent = 'Next page';

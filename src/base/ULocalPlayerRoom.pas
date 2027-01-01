@@ -919,7 +919,7 @@ begin
         Query := Trim(Args.Get('query', ''));
         Field := Args.Get('field', 'title');
         Page := Args.Get('page', 1);
-        if (Length(Query) > 384) or ((Field <> 'title') and (Field <> 'artist')) or
+        if (Length(Query) > 384) or ((Field <> 'title') and (Field <> 'artist') and (Field <> 'all')) or
           (Page < 1) or (Page > 10000) then
         begin
           Fail(Response, 400, 'invalid_catalog_search');
@@ -1342,7 +1342,7 @@ begin
         Field := Args.Get('field', 'title');
         Page := Args.Get('page', 1);
         if FCatalogAccount = nil then Fail(Response, 503, 'catalog_account_unavailable')
-        else if (System.Length(Query) > 384) or ((Field <> 'title') and (Field <> 'artist')) or
+        else if (System.Length(Query) > 384) or ((Field <> 'title') and (Field <> 'artist') and (Field <> 'all')) or
           (Page < 1) or (Page > 10000) then Fail(Response, 400, 'invalid_catalog_search')
         else if GetTickCount64 < FNextGuestCatalogSearch then Fail(Response, 429, 'catalog_account_busy')
         else

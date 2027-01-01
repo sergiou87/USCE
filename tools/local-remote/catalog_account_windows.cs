@@ -353,7 +353,13 @@ sealed class CatalogAccount : Form
         {
             object number;
             int currentPage = request.TryGetValue("page", out number) && number is int ? (int)number : 1;
-            string field = StringField(request, "field") == "artist" ? "artista" : "cancion";
+            string field;
+            switch (StringField(request, "field"))
+            {
+                case "artist": field = "artista"; break;
+                case "all": field = "busqueda"; break;
+                default: field = "cancion"; break;
+            }
             string query = StringField(request, "query");
             target += "?pagina=" + currentPage;
             if (query != "") target += "&" + field + "=" + Uri.EscapeDataString(query);

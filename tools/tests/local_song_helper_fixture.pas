@@ -35,6 +35,8 @@ begin
           WriteLn('torrent_ready');
         end
         else if (Action <> 'status') and (Action <> 'search') then Halt(1);
+        if (Action = 'search') and (TJSONObject(Request).Get('query', '') = 'Fixture comment') and
+          (TJSONObject(Request).Get('field', '') <> 'all') then Halt(1);
         if Action = 'install' then
         begin
           Flush(Output);

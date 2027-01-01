@@ -216,6 +216,8 @@ def run_room(fixture, library, state, helper, dart, mobile):
             assert owner_call('espanaCatalog', {}, player)[0] == 401
             account_action({'action': 'search', 'field': 'artist', 'query': 'Fixture artist', 'page': 2}, 'signed_in')
             assert owner_call('espanaCatalog', {}, owner)[1]['page'] == 2
+            account_action({'action': 'search', 'field': 'all', 'query': 'Fixture comment', 'page': 3}, 'signed_in')
+            assert owner_call('espanaCatalog', {}, owner)[1]['page'] == 3
             account_action({'action': 'status'}, 'signed_in')
             assert owner_call('catalogAccountAction', {'action': 'verify'}, owner)[0] == 400
             account_action({'action': 'sign_out'}, 'signed_out')
@@ -244,7 +246,7 @@ def run_room(fixture, library, state, helper, dart, mobile):
                 raise AssertionError(f'Expected download state {expected}, last seen {job}')
 
             account_action(credentials, 'signed_in')
-            assert call('espanaSearch', {'query': 'Fixture'}, player)[0] == 202
+            assert call('espanaSearch', {'query': 'Fixture comment', 'field': 'all'}, player)[0] == 202
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 result = call('espanaResults', {}, player)[1]

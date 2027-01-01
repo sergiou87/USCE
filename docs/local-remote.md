@@ -76,8 +76,9 @@ search. On macOS, the helper starts at the forum login page. Both only open
 verification on Windows, complete it in the UltraStar España window on the computer. The
 window can follow redirects and open pop-ups on other domains. If the check
 times out on Windows, the verification window stays open so the owner
-can finish the check and retry from the app. In **Songs → UltraStar España**, the owner
-can search by title or artist and page through results. An install sends only a
+can finish the check and retry from the app. In **Songs → UltraStar España**, choose
+**Title**, **Artist**, or **All fields** (title, artist, and comment) and page
+through the results. An install sends only a
 catalog result ID to USCE. The helper retrieves the torrent in its signed-in
 session and queues it in the existing song installer. The phone can still
 import a local `.torrent` file separately.
