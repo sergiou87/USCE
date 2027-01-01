@@ -295,14 +295,17 @@ class OwnerApi {
 
   Future<void> _command(String route, Map<String, Object> args) async {
     final queued = await _post(route, args);
+    final desktopSongAction = const {
+      'presentSong',
+      'playSong',
+      'trash',
+    }.contains(route);
+    final timer = Stopwatch()..start();
     for (
       var attempt = 0;
-      attempt <
-          (route == 'presentSong' ||
-                  route == 'playSong' ||
-                  args['command'] == 'song.random'
-              ? 34
-              : 10);
+      desktopSongAction
+          ? timer.elapsed < const Duration(seconds: 22)
+          : attempt < (args['command'] == 'song.random' ? 34 : 10);
       attempt++
     ) {
       final result = await _post('command', {'id': queued['id'] as int});
@@ -311,7 +314,9 @@ class OwnerApi {
       if (status != 'queued' && status != 'executing') {
         throw OwnerApiException(status);
       }
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await Future<void>.delayed(
+        Duration(milliseconds: desktopSongAction ? 250 : 120),
+      );
     }
     throw const OwnerApiException('command_timeout');
   }

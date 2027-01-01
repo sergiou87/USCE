@@ -136,8 +136,6 @@ class _OwnerLibraryViewState extends State<OwnerLibraryView> {
           removed = true;
         },
         success: 'Moving to trash. Check Downloads for its status.',
-        unavailable:
-            'Return UltraStar to its main menu before removing a song.',
       );
       if (removed) {
         unawaited(widget.session.refreshDownloads());

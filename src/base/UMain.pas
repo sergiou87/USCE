@@ -92,6 +92,7 @@ uses
   UJoystick,
   ULanguage,
   ULog,
+  UMenu,
   UPath,
   UPathUtils,
   UPlaylist,
@@ -1200,17 +1201,17 @@ var
   I: Integer;
   Reason: string;
   Song: TSong;
-  KeepPending: Boolean;
+  KeepPending, DesktopReady: Boolean;
+  function FindInstalledSong: Integer;
+  var Index: Integer;
+  begin
+    for Index := 0 to High(CatSongs.Song) do
+      if Assigned(CatSongs.Song[Index]) and not CatSongs.Song[Index].Main and
+        (RemoteCatalogKey(CatSongs.Song[Index]) = Request.CatalogKey) then Exit(Index);
+    Result := -1;
+  end;
   function SelectInstalledSong(Play: Boolean): string;
   var Index: Integer;
-    function FindInstalledSong: Integer;
-    var I: Integer;
-    begin
-      for I := 0 to High(CatSongs.Song) do
-        if Assigned(CatSongs.Song[I]) and not CatSongs.Song[I].Main and
-          (RemoteCatalogKey(CatSongs.Song[I]) = Request.CatalogKey) then Exit(I);
-      Result := -1;
-    end;
   begin
     Result := 'game_unavailable';
     if (Display.CurrentScreen <> @ScreenSong) or (ScreenSong.Mode <> smNormal) or Songs.Processing or
@@ -1241,6 +1242,38 @@ var
       end;
     end;
   end;
+  procedure CloseOwnerSongOverlays;
+  begin
+    if Assigned(ScreenPopupError) and ScreenPopupError.Visible then ScreenPopupError.ParseInput(SDLK_ESCAPE, 0, True);
+    if Assigned(ScreenPopupInfo) and ScreenPopupInfo.Visible then ScreenPopupInfo.ParseInput(SDLK_ESCAPE, 0, True);
+    if Assigned(ScreenPopupCheck) and ScreenPopupCheck.Visible then ScreenPopupCheck.ParseInput(SDLK_ESCAPE, 0, True);
+    if Assigned(ScreenPopupInsertUser) and ScreenPopupInsertUser.Visible then ScreenPopupInsertUser.ParseInput(SDLK_ESCAPE, 0, True);
+    if Assigned(ScreenPopupSendScore) and ScreenPopupSendScore.Visible then ScreenPopupSendScore.ParseInput(SDLK_ESCAPE, 0, True);
+    if Assigned(ScreenPopupScoreDownload) and ScreenPopupScoreDownload.Visible then ScreenPopupScoreDownload.ParseInput(SDLK_ESCAPE, 0, True);
+    if Assigned(ScreenPopupHelp) and ScreenPopupHelp.Visible then ScreenPopupHelp.ClosePopup;
+    LocalPairingQR := False;
+    if Display.CurrentScreen <> @ScreenSong then Exit;
+    if ScreenSongMenu.Visible then ScreenSongMenu.ParseInput(SDLK_ESCAPE, 0, True);
+    ScreenSongJumpto.Visible := False;
+    ScreenSong.MakeMedley := False;
+    SetLength(PlaylistMedley.Song, 0);
+  end;
+  function RouteOwnerSongCommand(Destination: PMenu): Boolean;
+  begin
+    Result := LocalPlayerRoom.DeferGameCommand(Request);
+    if not Result then Exit;
+    if Display.CurrentScreen = @ScreenEditSub then
+    begin
+      ScreenEditSub.LeaveForRemoteSong;
+      Exit;
+    end;
+    ScreenName.Goto_SingScreen := False;
+    if Display.CurrentScreen = @ScreenSing then
+      ScreenSing.StopForSongSelection(not ScreenContinuousPlayback.Session.Active);
+    if ScreenContinuousPlayback.Session.Active then ScreenContinuousPlayback.Stop('song_selection');
+    // The main menu clears Party state after leaving its screens, before opening the normal selector.
+    Display.CurrentScreen^.FadeTo(Destination);
+  end;
   function RouteToSongSelector: Boolean;
   begin
     Result := False;
@@ -1252,7 +1285,7 @@ var
       Party.bPartyGame or ((ScreenSong.Mode <> smNormal) and (ScreenSong.Mode <> smMedley)) or
       ScreenName.DelayMeasurementOpen then Exit;
     if LocalRoomLibraryRevision <> Songs.LibraryRevision then Exit;
-    if not LocalPlayerRoom.DeferSongSelection(Request) then Exit;
+    if not LocalPlayerRoom.DeferGameCommand(Request) then Exit;
     if Display.CurrentScreen = @ScreenSing then
       ScreenSing.StopForSongSelection(not ScreenContinuousPlayback.Session.Active);
     if ScreenContinuousPlayback.Session.Active then ScreenContinuousPlayback.Stop('song_selection')
@@ -1263,12 +1296,37 @@ var
 begin
   if not Assigned(LocalPlayerRoom) or LocalRoomStopping then Exit;
   LocalPlayerRoom.FlushOwnerCommand;
+  DesktopReady := Assigned(Display.CurrentScreen) and (Display.CurrentScreen <> @ScreenLoading) and
+    Display.CurrentScreen^.ShowFinish and not Assigned(Display.NextScreen) and not Display.CheckOK and
+    not (Assigned(DuplicateSongPopup) and DuplicateSongPopup.Visible) and
+    not LocalOwnerPopupOpen and not Songs.Processing and not LocalPlayerRoom.LibraryMutationActive;
   if not LocalPlayerRoom.TakeOwnerCommand(Request, (Display.CurrentScreen = @ScreenSong) and
-    Display.CurrentScreen^.ShowFinish and not Assigned(Display.NextScreen)) then Exit;
+    Display.CurrentScreen^.ShowFinish and not Assigned(Display.NextScreen), DesktopReady,
+    Display.CurrentScreen <> @ScreenEditSub) then Exit;
   Reason := 'game_unavailable';
   KeepPending := False;
   try
     if LibraryLockdown.Active then Exit;
+    if not Assigned(Request.Guest) and (Request.Command in [rccSongSelect, rccSongStart]) then
+    begin
+      if Params.Song.IsSet then Exit;
+      if FindInstalledSong < 0 then
+      begin
+        Reason := 'song_unavailable';
+        Exit;
+      end;
+      CloseOwnerSongOverlays;
+      if Party.bPartyGame or not (ScreenSong.Mode in [smNormal, smMedley]) then
+        KeepPending := RouteOwnerSongCommand(@ScreenMain)
+      else if Display.CurrentScreen <> @ScreenSong then
+        KeepPending := RouteOwnerSongCommand(@ScreenSong)
+      else
+      begin
+        ScreenSong.Mode := smNormal;
+        Reason := SelectInstalledSong(Request.Command = rccSongStart);
+      end;
+      Exit;
+    end;
     if Request.Command in [rccSongSelect, rccSongStart, rccSongRandom] then
     begin
       if Display.CurrentScreen <> @ScreenSong then
@@ -1329,20 +1387,31 @@ begin
     end;
     if Request.DeleteRevision <> '' then
     begin
-      if (Display.CurrentScreen <> @ScreenMain) or Assigned(Display.NextScreen) or ModalPopupOpen or
-        Songs.Processing or ScreenContinuousPlayback.IsRemoteSession then Exit;
+      if Params.Song.IsSet then Exit;
       Reason := 'song_unavailable';
       for I := 0 to Songs.SongList.Count - 1 do
       begin
         Song := TSong(Songs.SongList[I]);
         if RemoteCatalogKey(Song) <> Request.CatalogKey then Continue;
         if Request.DeleteRevision <> Song.ChartRevision then Reason := 'song_changed'
-        else if LocalPlayerRoom.MoveChartToTrash(Song.Path.Append(Song.FileName).GetAbsolutePath.ToNative,
-          Request.DeleteRevision, Reason) then
+        else
         begin
-          ScreenSong.StopMusicPreview;
-          AudioPlayback.Close;
-          LocalTrashPreviewStopped := True;
+          CloseOwnerSongOverlays;
+          if (Display.CurrentScreen <> @ScreenMain) and
+            ((Display.CurrentScreen <> @ScreenSong) or (ScreenSong.Mode <> smNormal) or
+             Party.bPartyGame or ScreenContinuousPlayback.Session.Active) then
+          begin
+            Reason := 'game_unavailable';
+            KeepPending := RouteOwnerSongCommand(@ScreenMain);
+          end
+          else if LocalPlayerRoom.MoveChartToTrash(Song.Path.Append(Song.FileName).GetAbsolutePath.ToNative,
+            Request.DeleteRevision, Reason) then
+          begin
+            ScreenSong.StopPreview;
+            AudioPlayback.Close;
+            LocalTrashPreviewStopped := True;
+          end
+          else if Reason = 'download_busy' then KeepPending := LocalPlayerRoom.DeferGameCommand(Request);
         end;
         Exit;
       end;

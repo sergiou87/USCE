@@ -157,7 +157,23 @@ def run_owner(dart, invitation, press, call_room, windows=False, torrent=None):
                 send('high scores' if after['screen'] == 'high_scores' else 'song selection')
             else:
                 send('song selection')
+            expect('Owner finished the first song')
             screen('song_select')
+            send('selected')
+            expect('Owner started selected song')
+            screen('singing')
+            send('playing')
+            expect('Owner interrupted singing to preview the song')
+            screen('song_select')
+            send('previewing')
+            next_step = lines.get(timeout=20)
+            if next_step == 'Owner started song before moving it to trash':
+                screen('singing')
+                send('playing again')
+                expect('Owner moved the playing song to trash')
+                screen('main_menu')
+            else:
+                assert next_step == 'Song helper unavailable for trash test', next_step
             expect('Dart owner client: pinned TLS, pairing, approval and start passed')
             assert phone.wait(timeout=5) == 0
             print('Built USCE completed browser request, Flutter owner control, singing, and return to song selection')

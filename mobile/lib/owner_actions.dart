@@ -68,8 +68,6 @@ Future<void> presentOwnerSong(
   context,
   () => session.run((api) => api.presentSong(key)),
   success: 'Song highlighted in UltraStar.',
-  unavailable:
-      'Open the song selector in UltraStar and close any dialog, then try again.',
 );
 
 void openInstalledSongDetails(
@@ -103,8 +101,6 @@ void openInstalledSongDetails(
               context,
               () => session.run((api) => api.playSong(key)),
               success: 'Song selected to play in UltraStar.',
-              unavailable:
-                  'UltraStar can’t switch songs right now. Close any dialog or leave the current game mode and try again.',
             ),
       onDelete: onDelete,
     ),

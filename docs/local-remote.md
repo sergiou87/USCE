@@ -19,10 +19,11 @@ downloads, installation, or account access.
 Tap a song to open its details in either app. For an installed song, **Play song**
 starts it using the configured players, replacing a song already in progress.
 **Random song** also stops an in-progress song before showing the new selection.
-These actions leave open dialogs, the chart editor, and active Party rounds alone.
-**Show in song selector**
-opens the song selector from the main menu, highlights the song, and plays the configured preview
-without starting a round. If the song is outside the current category or filter,
+**Show in song selector** opens the song selector, highlights the song, and
+plays the configured preview without starting a round. The owner can use either
+action from other game screens. USCE can stop the current song or leave Party
+mode to do this. If the chart editor has unsaved changes, confirm that you want
+to discard them on the PC. If the song is outside the current category or filter,
 USCE switches to its folder. Guests need **Preview installed songs** permission
 to use the preview action, and **Play installed songs** to play directly.
 
@@ -91,8 +92,9 @@ configured; otherwise it uses the game's user songs directory. When the game
 is on a screen where it cannot refresh the installed catalog, the job shows
 that the files are ready and the game is still waiting to refresh.
 
-To move an installed song to recoverable trash, return USCE to the main menu
-and open the song under **Songs → Installed** in the owner app. Restore a
+To move an installed song to recoverable trash, open it under **Songs → Installed**
+in the owner app and choose **Move to trash**. USCE moves to a screen where it
+can release the song's media before moving its files. Restore a
 trashed song by moving its files back to their original relative paths. Shared
 media, scores, and unrelated files are left alone. If references cannot be
 verified, the helper keeps the media where it is.

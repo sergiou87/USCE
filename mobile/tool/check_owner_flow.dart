@@ -110,6 +110,59 @@ Future<void> main(List<String> args) async {
       } else if (result != 'song selection') {
         throw StateError('Song did not finish');
       }
+      stdout.writeln('Owner finished the first song');
+      await stdout.flush();
+      if (stdin.readLineSync() != 'selected') {
+        throw StateError('Song selector was not observed');
+      }
+      final songs = await api.library(query: '', offset: 0, snapshotId: '');
+      final song = songs.songs.single;
+      await api.playSong(song.catalogKey);
+      stdout.writeln('Owner started selected song');
+      await stdout.flush();
+      if (stdin.readLineSync() != 'playing') {
+        throw StateError('Singing was not observed');
+      }
+      await api.presentSong(song.catalogKey);
+      stdout.writeln('Owner interrupted singing to preview the song');
+      await stdout.flush();
+      if (stdin.readLineSync() != 'previewing') {
+        throw StateError('Interrupted song did not return to the selector');
+      }
+      final downloads = await api.downloads();
+      if (downloads.available) {
+        await api.playSong(song.catalogKey);
+        stdout.writeln('Owner started song before moving it to trash');
+        await stdout.flush();
+        if (stdin.readLineSync() != 'playing again') {
+          throw StateError(
+            'Singing was not observed before moving song to trash',
+          );
+        }
+        await api.trash(song);
+        final deadline = Stopwatch()..start();
+        while (true) {
+          final jobs = (await api.downloads()).jobs.where(
+            (job) => job.kind == 'trash',
+          );
+          if (jobs.any((job) => job.state == 'done')) break;
+          if (jobs.any((job) => job.state == 'error') ||
+              deadline.elapsed > const Duration(seconds: 12)) {
+            throw StateError(
+              'Moving the playing song to trash did not complete',
+            );
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        final library = await api.library(query: '', offset: 0, snapshotId: '');
+        if (library.songs.isNotEmpty) {
+          throw StateError('Trashed song is still in the library');
+        }
+        stdout.writeln('Owner moved the playing song to trash');
+      } else {
+        stdout.writeln('Song helper unavailable for trash test');
+      }
+      await stdout.flush();
     }
     stdout.writeln(
       'Dart owner client: pinned TLS, pairing, approval and start passed',

@@ -54,7 +54,7 @@ type
     FLastOwnerCommandState: string;
     FCommandState: string;
     FCommandDeadline: QWord;
-    FWaitingForSongSelector: Boolean;
+    FWaitingForScreen: Boolean;
     FFinishedOwnerCommand: TLocalOwnerCommand;
     FFinishedOwnerReason: string;
     FRevokeRequested, FRevoking: Boolean;
@@ -93,8 +93,9 @@ type
     function TakeOwnerPairingPrompt: Boolean;
     procedure ConfirmOwnerPairing(Approved: Boolean);
     procedure RevokeOwner;
-    function TakeOwnerCommand(out Command: TLocalOwnerCommand; SongSelectorReady: Boolean = False): Boolean;
-    function DeferSongSelection(const Command: TLocalOwnerCommand): Boolean;
+    function TakeOwnerCommand(out Command: TLocalOwnerCommand; SongSelectorReady: Boolean = False;
+      DesktopReady: Boolean = True; OwnerRouteReady: Boolean = False): Boolean;
+    function DeferGameCommand(const Command: TLocalOwnerCommand): Boolean;
     procedure FinishOwnerCommand(const Command: TLocalOwnerCommand; const Reason: string);
     procedure FlushOwnerCommand;
     function NeedsLibraryRefresh: Boolean;
@@ -491,11 +492,14 @@ begin
     (FCommandId = High(Cardinal)) then Exit;
   Inc(FCommandId);
   FOwnerCommand := Command;
-  FWaitingForSongSelector := False;
+  FWaitingForScreen := False;
   FOwnerCommand.Id := FCommandId;
   if Assigned(Command.Guest) then Command.Guest.CommandId := FCommandId
   else FLastOwnerCommandId := FCommandId;
   FCommandDeadline := GetTickCount64 + 1000;
+  if not Assigned(Command.Guest) and ((Command.DeleteRevision <> '') or
+    (Command.Command in [rccSongSelect, rccSongStart])) then
+    FCommandDeadline := GetTickCount64 + 20000;
   SetCommandState('queued');
   Result := FCommandId;
 end;
@@ -521,7 +525,8 @@ begin
   for I := 0 to FPlayerTokens.Count - 1 do Result.Add(GuestInfo(TLocalGuest(FPlayerTokens.Objects[I])));
 end;
 
-function TLocalPlayerRoom.TakeOwnerCommand(out Command: TLocalOwnerCommand; SongSelectorReady: Boolean): Boolean;
+function TLocalPlayerRoom.TakeOwnerCommand(out Command: TLocalOwnerCommand; SongSelectorReady,
+  DesktopReady, OwnerRouteReady: Boolean): Boolean;
 begin
   Result := False;
   if TryEnterCriticalSection(FLock) = 0 then Exit;
@@ -538,8 +543,13 @@ begin
       SetCommandState('permission_required');
       Exit;
     end;
-    if FWaitingForSongSelector and not SongSelectorReady then Exit;
-    FWaitingForSongSelector := False;
+    if not Assigned(FOwnerCommand.Guest) and ((FOwnerCommand.DeleteRevision <> '') or
+      (FOwnerCommand.Command in [rccSongSelect, rccSongStart])) then
+    begin
+      if not DesktopReady or (FWaitingForScreen and not OwnerRouteReady) then Exit;
+    end
+    else if FWaitingForScreen and not SongSelectorReady then Exit;
+    FWaitingForScreen := False;
     Command := FOwnerCommand;
     if Assigned(Command.Guest) then Command.GuestCanPlay := lgpPlaySong in Command.Guest.Permissions;
     SetCommandState('executing');
@@ -549,15 +559,16 @@ begin
   end;
 end;
 
-function TLocalPlayerRoom.DeferSongSelection(const Command: TLocalOwnerCommand): Boolean;
+function TLocalPlayerRoom.DeferGameCommand(const Command: TLocalOwnerCommand): Boolean;
 begin
   Result := False;
   if TryEnterCriticalSection(FLock) = 0 then Exit;
   try
     if (FCommandId <> Command.Id) or (FCommandState <> 'executing') then Exit;
     if Assigned(Command.Guest) and not GuestMayRun(Command.Guest, Command.Command) then Exit;
-    FWaitingForSongSelector := True;
-    FCommandDeadline := GetTickCount64 + 3000;
+    FWaitingForScreen := True;
+    if Assigned(Command.Guest) or (Command.Command = rccSongRandom) then
+      FCommandDeadline := GetTickCount64 + 3000;
     SetCommandState('queued');
     Result := True;
   finally

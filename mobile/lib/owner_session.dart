@@ -22,6 +22,8 @@ String describeOwnerError(
   OwnerApiException(code: 'owner_pairing_required') =>
     'This phone is no longer paired with UltraStar.',
   OwnerApiException(code: 'game_unavailable') => unavailable,
+  OwnerApiException(code: 'expired' || 'command_timeout') =>
+    'UltraStar didn’t finish the action. Check the game screen and try again.',
   OwnerApiException(
     code: 'queue_changed' ||
         'no_available_approved_song' ||

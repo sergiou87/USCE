@@ -496,6 +496,7 @@ type
       function  ParseMouse(MouseButton: Integer; BtnDown: boolean; X, Y: Integer): boolean; override;
       function  Draw: boolean; override;
       procedure OnHide; override;
+      procedure LeaveForRemoteSong;
   end;
 
 const
@@ -1621,6 +1622,11 @@ begin
     StopPreviewPlayback;
     FadeTo(@ScreenSong);
   end;
+end;
+
+procedure TScreenEditSub.LeaveForRemoteSong;
+begin
+  LeaveScope(0);
 end;
 
       // SDLK_TAB: ShowPopupHelp;
