@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -19,10 +20,13 @@ sealed class CatalogAccount : Form
     const string Catalog = CatalogSite + "/es/canciones";
     readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+    readonly Dictionary<string, Task<string>> coverResponses =
+        new Dictionary<string, Task<string>>(StringComparer.Ordinal);
     readonly string scripts;
     CoreWebView2 web;
     ulong navigationId;
     bool pageLoaded;
+    bool loadingCatalog;
     bool entryStarted;
     bool searchResultClicked;
     bool siteVerified;
@@ -98,10 +102,21 @@ sealed class CatalogAccount : Form
         web.NavigationStarting += (_, args) => {
             navigationId = args.NavigationId;
             pageLoaded = false;
+            var target = Official(args.Uri);
+            loadingCatalog = target != null &&
+                Regex.IsMatch(target.AbsolutePath, @"^/(es|en)/canciones/?$");
+            coverResponses.Clear();
         };
         web.NavigationCompleted += (_, args) => {
             if (args.NavigationId == navigationId)
                 pageLoaded = args.IsSuccess && args.HttpStatusCode >= 200 && args.HttpStatusCode < 300;
+        };
+        web.WebResourceResponseReceived += (_, args) => {
+            Uri url;
+            if (loadingCatalog && coverResponses.Count < 128 && Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out url) &&
+                url.Scheme == "https" && url.Port == 443 && url.UserInfo == "" &&
+                Regex.IsMatch(url.Host, @"^img[0-9]+\.ultrastar-es\.org$") && args.Response.StatusCode == 200)
+                coverResponses[url.AbsoluteUri] = ReadCover(args.Response);
         };
         web.DownloadStarting += (_, args) => { args.Cancel = true; };
         web.PermissionRequested += (_, args) => { args.State = CoreWebView2PermissionState.Deny; };
@@ -230,6 +245,42 @@ sealed class CatalogAccount : Form
         return "login_failed";
     }
 
+    static async Task<string> ReadCover(CoreWebView2WebResourceResponseView response)
+    {
+        try
+        {
+            using (var content = await response.GetContentAsync())
+            using (var output = new MemoryStream())
+            {
+                if (content == null) return "";
+                const int maxCoverBytes = 32768;
+                var buffer = new byte[8192];
+                int count;
+                // WebView2's stream only supports reads at buffer offset zero.
+                while ((count = await content.ReadAsync(buffer, 0, buffer.Length)) != 0)
+                {
+                    if (output.Length + count > maxCoverBytes) return "";
+                    output.Write(buffer, 0, count);
+                }
+                var bytes = output.GetBuffer();
+                if (output.Length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff)
+                    return Convert.ToBase64String(bytes, 0, (int)output.Length);
+            }
+        }
+        catch (Exception) { /* An unavailable cover should not hide the song. */ }
+        return "";
+    }
+
+    async Task AddCover(Dictionary<string, object> song)
+    {
+        var source = StringField(song, "coverSource");
+        song.Remove("coverSource");
+        Task<string> response;
+        if (!coverResponses.TryGetValue(source, out response)) return;
+        string cover = await response;
+        if (cover != "") song["cover"] = cover;
+    }
+
     async Task<string> HandleRequest(string line)
     {
         if (Encoding.UTF8.GetByteCount(line) > 2048) return "unexpected_page";
@@ -334,15 +385,18 @@ sealed class CatalogAccount : Form
         }
 
         var catalog = (Dictionary<string, object>)await Evaluate("catalog");
+        var covers = new List<Task>();
         using (var sha = SHA256.Create())
         {
             foreach (Dictionary<string, object> song in (System.Collections.IEnumerable)catalog["songs"])
             {
+                covers.Add(AddCover(song));
                 string url = StringField(song, "download");
                 if (Official(url) == null) { song.Remove("download"); continue; }
                 song["id"] = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(url))).Replace("-", "").ToLowerInvariant();
             }
         }
+        await Task.WhenAll(covers);
         Console.WriteLine("catalog:" + json.Serialize(catalog));
         return "signed_in";
     }

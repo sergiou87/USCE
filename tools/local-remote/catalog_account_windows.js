@@ -89,10 +89,12 @@
       const links = [...(row?.querySelectorAll('a[href]') || [])].map(link => new URL(link.href));
       const downloads = [...new Set(links.filter(url => this.torrentPath(url)).map(url => url.href))];
       const song = { title: title.slice(0, 180), artist: artist.slice(0, 180), download: downloads.length === 1 ? downloads[0] : '' };
-      // Reuse a cover the browser has already loaded, when its origin permits reading it.
+      // Cross-origin covers are read by the host from WebView2's image response.
       const image = [...(row?.querySelectorAll('img') || [])]
         .find(item => item.naturalWidth >= 64 && item.naturalHeight >= 64);
-      if (image) {
+      if (image && new URL(image.currentSrc, location.href).origin !== location.origin) {
+        song.coverSource = image.currentSrc;
+      } else if (image) {
         try {
           const canvas = document.createElement('canvas');
           const scale = Math.min(1, 240 / Math.max(image.naturalWidth, image.naturalHeight));
